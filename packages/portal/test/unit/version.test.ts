@@ -10,7 +10,7 @@ const json = (file: string) => JSON.parse(readFileSync(path.join(ROOT, file), 'u
 test('the portal states one version: package.json and both places in the lock file', () => {
   const pkg = json('package.json');
   const lock = json('package-lock.json');
-  // The number itself is checked at release: deploy/build-images.sh builds an image only when
+  // The number itself is checked at release: scripts/build-images.sh builds an image only when
   // package.json says the version of the tag.
   assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
   assert.equal(lock.version, pkg.version, 'package-lock.json version');

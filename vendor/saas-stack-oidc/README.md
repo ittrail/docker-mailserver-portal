@@ -1,3 +1,6 @@
+> **Vendored copy.** This folder is a copy of the package from its original repository: `SOURCE_COMMIT.txt` names the commit, `LOCAL_CHANGES.md` what differs.
+> Relative links in this file point into that repository and lead nowhere here.
+
 # `@saas-stack/oidc` — the stack's sign-in and self-registration, for Node
 
 A Node app on the IT-Trail SaaS Stack should write neither sign-in nor

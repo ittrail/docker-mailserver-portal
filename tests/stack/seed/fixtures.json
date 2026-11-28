@@ -1,0 +1,68 @@
+{
+  "_comment": "Invented test data, shaped like the files of a server in use. Read by stack/seed/seed.py (writes the mailserver's files) and by tests/lib/fixtures.ts (the tests). Passwords are obvious dummies.",
+  "mailboxes": [
+    { "address": "root@ops.test", "password": "Dummy-root-ops-0001" },
+
+    { "address": "mailadmin@portal.test", "password": "Dummy-mailadmin-portal-0001" },
+    { "address": "recovery1@portal.test", "password": "Dummy-recovery1-portal-0001" },
+    { "address": "recovery2@portal.test", "password": "Dummy-recovery2-portal-0001" },
+    { "address": "recovery3@portal.test", "password": "Dummy-recovery3-portal-0001" },
+    { "address": "recovery4@portal.test", "password": "Dummy-recovery4-portal-0001" },
+    { "address": "recovery5@portal.test", "password": "Dummy-recovery5-portal-0001" },
+
+    { "address": "anna@alpha.test", "password": "Dummy-anna-alpha-0001" },
+    { "address": "boss@alpha.test", "password": "Dummy-boss-alpha-0001" },
+    { "address": "carl@alpha.test", "password": "Dummy-carl-alpha-0001" },
+    { "address": "dana@alpha.test", "password": "Dummy-dana-alpha-0001" },
+
+    { "address": "dora@beta.test", "password": "Dummy-dora-beta-0001" },
+    { "address": "emil@beta.test", "password": "Dummy-emil-beta-0001" },
+    { "address": "frida@beta.test", "password": "Dummy-frida-beta-0001" },
+    { "address": "gert@beta.test", "password": "Dummy-gert-beta-0001" },
+    { "address": "hans@beta.test", "password": "Dummy-hans-beta-0001" },
+    { "address": "ida@beta.test", "password": "Dummy-ida-beta-0001" },
+    { "address": "jan@beta.test", "password": "Dummy-jan-beta-0001" },
+    { "address": "kim@beta.test", "password": "Dummy-kim-beta-0001" },
+    { "address": "lea@beta.test", "password": "Dummy-lea-beta-0001" },
+
+    { "address": "ben@gamma.test", "password": "Dummy-ben-gamma-0001" },
+    { "address": "gina@gamma.test", "password": "Dummy-gina-gamma-0001" },
+
+    { "address": "solo@theta.test", "password": "Dummy-solo-theta-0001" },
+    { "address": "only@iota.test", "password": "Dummy-only-iota-0001" },
+    { "address": "first@kappa.test", "password": "Dummy-first-kappa-0001" },
+    { "address": "second@kappa.test", "password": "Dummy-second-kappa-0001" },
+    { "address": "max@mu.test", "password": "Dummy-max-mu-0001" },
+    { "address": "mia@mu.test", "password": "Dummy-mia-mu-0001" },
+    { "address": "lars@lambda.test", "password": "Dummy-lars-lambda-0001" }
+  ],
+
+  "catchAllShapes": {
+    "_comment": "The five catch-all shapes found on a server in use. 'question' marks the mailboxes that have no alias entry of their own in a catch-all domain.",
+    "noMailboxTargetElsewhere": ["@zeta.test", "@eta.test"],
+    "oneMailboxTargetElsewhere": { "catchAll": "@theta.test", "target": "carl@alpha.test", "question": ["solo@theta.test"] },
+    "oneMailboxTargetIsIt": { "catchAll": "@iota.test", "target": "only@iota.test", "question": [] },
+    "twoMailboxesTargetOne": [
+      { "catchAll": "@kappa.test", "target": "first@kappa.test", "question": ["second@kappa.test"] },
+      { "catchAll": "@mu.test", "target": "mia@mu.test", "question": ["max@mu.test"] }
+    ],
+    "nineMailboxesTargetOne": {
+      "catchAll": "@beta.test",
+      "target": "dora@beta.test",
+      "question": ["emil@beta.test", "gert@beta.test", "ida@beta.test", "jan@beta.test", "kim@beta.test", "lea@beta.test"]
+    }
+  },
+
+  "dkimDomains": [
+    "ops.test", "host.ops.test", "portal.test", "alpha.test", "beta.test", "gamma.test",
+    "theta.test", "iota.test", "mu.test", "zeta.test", "eta.test", "dkimonly.test"
+  ],
+  "domainsWithoutDkim": ["kappa.test", "lambda.test"],
+
+  "fail2banIgnoreForTestClients": ["10.231.77.10", "10.231.77.11"],
+
+  "dexUsers": [
+    { "email": "root@ops.test", "username": "root", "password": "Dummy-dex-root-0001" },
+    { "email": "anna@alpha.test", "username": "anna", "password": "Dummy-dex-anna-0001" }
+  ]
+}

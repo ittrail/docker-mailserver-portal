@@ -1,0 +1,15 @@
+*
+!tsconfig.base.json
+!packages/contract/package.json
+!packages/contract/package-lock.json
+!packages/contract/tsconfig.json
+!packages/contract/src
+!vendor/saas-stack-oidc/package.json
+!vendor/saas-stack-oidc/package-lock.json
+!vendor/saas-stack-oidc/tsconfig.build.json
+!vendor/saas-stack-oidc/src
+!tests
+tests/node_modules
+tests/dist
+tests/.artifacts
+tests/browser

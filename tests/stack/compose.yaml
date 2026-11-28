@@ -1,0 +1,639 @@
+# mailadmin-test: the real docker-mailserver image with invented data, the worker/portal pair,
+# and stand-ins for the sign-in stack, DNS and Nginx Proxy Manager.
+#
+# Everything runs inside two networks that have no route to the outside (internal: true):
+# nothing in here can reach a real server. Nothing is published on the host.
+#
+#   tests/run.sh               the one command (builds, seeds fresh volumes, runs, tears down)
+#   profiles:  pair     worker, worker-ro, worker-breaker, portal, portal-alt, portal-ro
+#                       (need the mailadmin-*:dev images)
+#              worker   worker, worker-ro, worker-breaker only (the contract suite)
+#              minimal  portal-min: the portal with its required variables only
+#              v03      portal-oidc, portal-oidc-ignore, portal-dex, portal-pw, portal-both: the sign-in modes of
+#                       v0.3 (need a 0.3.0 portal image; tests/run.sh does not start them yet)
+#              browser  Playwright
+#              run      runner (started with `docker compose run`)
+name: mailadmin-test
+
+x-tools: &tools
+  image: mailadmin-test-tools:dev
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  user: "1000:1000"
+  sysctls:
+    net.ipv4.ip_unprivileged_port_start: "0"
+  tmpfs: [/tmp]
+
+x-test-token: &test-token "test-only-worker-token-0123456789abcdef0123"
+# The secrets of the two OIDC clients that are entered at a provider by hand (mode
+# `oidc`): the stand-in's fixed client and Dex's static client. Obviously fake, like the token.
+x-oidc-fixed-secret: &oidc-fixed-secret "test-only-oidc-fixed-client-secret-0000000"
+x-dex-secret: &dex-secret "test-only-dex-client-secret-00000000000000"
+# What the five portals of profile v03 share (each adds its PUBLIC_URL and its mode).
+x-portal-v03-env: &portal-v03-env
+  MAIL_SERVER_NAME: mx1.example.test
+  MAIL_SERVER_IP: 203.0.113.24
+  SERVER_LABEL: mx1
+  TRUSTED_PROXIES: 10.231.77.4
+  WORKER_URL: http://worker:8081
+  WORKER_TOKEN: *test-token
+  BOOTSTRAP_SERVER_ADMINS: root@ops.test
+  SMTP_HOST: mailserver
+  SMTP_PORT: "587"
+  SMTP_USER: mailadmin@portal.test
+  SMTP_PASSWORD: Dummy-mailadmin-portal-0001
+  SMTP_FROM: "Mail-Verwaltung <mailadmin@portal.test>"
+  SMTP_TLS_SERVERNAME: mx1.example.test
+  SMTP_TLS_CA_FILE: /pki/ca.crt
+  DNS_SERVER_OVERRIDE: "10.231.77.53:53"
+  LOG_LEVEL: debug
+
+services:
+  # ------------------------------------------------------------------ seeding (one shot)
+  seed:
+    build:
+      context: ../..
+      dockerfile: tests/stack/seed/Dockerfile
+    image: mailadmin-test-seed:dev
+    network_mode: none
+    environment:
+      DEX_CLIENT_SECRET: *dex-secret
+    volumes:
+      - config:/tmp/docker-mailserver
+      - letsencrypt:/etc/letsencrypt
+      - pki:/pki
+      - dex:/dex
+
+  # ------------------------------------------------------------------ the real mailserver
+  mailserver:
+    image: ghcr.io/docker-mailserver/docker-mailserver@sha256:d0fe7668defe157aad57ea31b1707ad1e2fb57d7a91bdf17cbdf876549946c86
+    hostname: mx1.example.test
+    env_file: mailserver.env
+    cap_add: [NET_ADMIN]
+    # The stand-in DNS answers every lookup of the mailserver (unknown names: NXDOMAIN).
+    dns: [10.231.77.53]
+    volumes:
+      - mail-data:/var/mail/
+      - mail-state:/var/mail-state/
+      - mail-logs:/var/log/mail/
+      - config:/tmp/docker-mailserver/
+      - letsencrypt:/etc/letsencrypt/
+    stop_grace_period: 1m
+    healthcheck:
+      # interval/start_period are set so `up --wait` can use it.
+      test: "ss --listening --tcp | grep -P 'LISTEN.+:smtp' || exit 1"
+      timeout: 3s
+      interval: 5s
+      start_period: 120s
+      retries: 3
+    depends_on:
+      seed: { condition: service_completed_successfully }
+      dns: { condition: service_started }
+    networks:
+      default: { ipv4_address: 10.231.77.9 }
+
+  # ------------------------------------------------------------------ stand-ins
+  dns:
+    <<: *tools
+    command: ["node", "dist/mocks/dns/server.js"]
+    environment:
+      DNS_PORT: "53"
+      CONTROL_PORT: "8053"
+    networks:
+      default: { ipv4_address: 10.231.77.53 }
+
+  signin:
+    <<: *tools
+    command: ["node", "dist/mocks/signin/server.js"]
+    environment:
+      PUBLIC_ORIGIN: https://signin.test
+      REALM: saas-stack
+      APP_ID: mailadmin
+      APP_KEY: ssk_test_mailadmin_dummy_app_key_0000000000
+      EXPECTED_REDIRECT_URI: https://mailadmin.test/admin/callback
+      # The two extra portal instances register as apps of their own. v0.3: portal-both (mode
+      # stack) as well; mailadmin-oidc is bait: portal-oidc (mode oidc) carries its key and
+      # must never use it (the registration counter proves it).
+      EXTRA_APPS: "mailadmin-alt|ssk_test_mailadmin_alt_dummy_app_key_00000|https://alt.mailadmin.test/admin/callback,mailadmin-ro|ssk_test_mailadmin_ro_dummy_app_key_000000|https://ro.mailadmin.test/admin/callback,mailadmin-both|ssk_test_mailadmin_both_dummy_app_key_0000|https://both.mailadmin.test/admin/callback,mailadmin-oidc|ssk_test_mailadmin_oidc_bait_app_key_00000|https://oidc.mailadmin.test/admin/callback"
+      # The client portal-oidc uses in mode `oidc`, entered by hand as at any provider
+      # (id|secret|redirect URI|post-logout URI); never registered.
+      FIXED_CLIENTS: "mailadmin-oidc-fixed|test-only-oidc-fixed-client-secret-0000000|https://oidc.mailadmin.test/admin/callback|https://oidc.mailadmin.test/,mailadmin-oidc-ignore|test-only-oidc-fixed-client-secret-0000000|https://oidc-ignore.mailadmin.test/admin/callback|https://oidc-ignore.mailadmin.test/"
+      TLS_CERT: /pki/signin.crt
+      TLS_KEY: /pki/signin.key
+    volumes:
+      - pki:/pki:ro
+    depends_on:
+      seed: { condition: service_completed_successfully }
+    networks:
+      default:
+        ipv4_address: 10.231.77.60
+        aliases: [signin.test]
+
+  edge:
+    <<: *tools
+    command: ["node", "dist/mocks/edge/server.js"]
+    environment:
+      # autoconfig.alpha.test: the proxy host an operator adds for a domain's autoconfig CNAME;
+      # it ends at the main portal, which answers it by the host rule.
+      # v0.3: the five portals of profile v03, and Dex (its issuer is https://dex.test/dex).
+      EDGE_ROUTES: "mailadmin.test=http://portal:8080,alt.mailadmin.test=http://portal-alt:8080,ro.mailadmin.test=http://portal-ro:8080,min.mailadmin.test=http://portal-min:8080,autoconfig.alpha.test=http://portal:8080,echo.mailadmin.test=http://echo:8080,oidc.mailadmin.test=http://portal-oidc:8080,oidc-ignore.mailadmin.test=http://portal-oidc-ignore:8080,dex.mailadmin.test=http://portal-dex:8080,pw.mailadmin.test=http://portal-pw:8080,both.mailadmin.test=http://portal-both:8080,dex.test=http://dex:5556"
+      TLS_CERT: /pki/edge.crt
+      TLS_KEY: /pki/edge.key
+    volumes:
+      - pki:/pki:ro
+    depends_on:
+      seed: { condition: service_completed_successfully }
+    networks:
+      default:
+        # The portal trusts X-Forwarded-* from this address only (TRUSTED_PROXIES).
+        ipv4_address: 10.231.77.4
+        aliases: [mailadmin.test, alt.mailadmin.test, ro.mailadmin.test, min.mailadmin.test, autoconfig.alpha.test, echo.mailadmin.test,
+                  oidc.mailadmin.test, oidc-ignore.mailadmin.test, dex.mailadmin.test, pw.mailadmin.test, both.mailadmin.test, dex.test]
+
+  echo:
+    <<: *tools
+    command: ["node", "dist/mocks/echo/server.js"]
+    networks:
+      default: { ipv4_address: 10.231.77.61 }
+
+  # A real OIDC provider that is not Keycloak and whose discovery names no end-session
+  # endpoint: Dex, with one static client (portal-dex) and static users with dummy passwords,
+  # memory storage. The seed writes /dex/config.yaml (no bind mount). Plain HTTP inside; the
+  # edge terminates TLS for https://dex.test, as a proxy in front of a provider would.
+  # The entrypoint is `dex` itself: the image's own entrypoint would run the config through a
+  # template engine first. Started with the stand-ins (no profile): the stack suite checks it.
+  dex:
+    image: ghcr.io/dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab
+    entrypoint: ["dex", "serve", "/dex/config.yaml"]
+    command: []
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    volumes:
+      - dex:/dex:ro
+    depends_on:
+      seed: { condition: service_completed_successfully }
+    networks:
+      default: { ipv4_address: 10.231.77.62 }
+
+  # Makes failed logins from an address that is NOT on fail2ban's ignore list.
+  badclient:
+    <<: *tools
+    command: ["node", "dist/mocks/badclient/server.js"]
+    environment:
+      NODE_EXTRA_CA_CERTS: /pki/ca.crt
+    volumes:
+      - pki:/pki:ro
+    depends_on:
+      seed: { condition: service_completed_successfully }
+    networks:
+      default: { ipv4_address: 10.231.77.66 }
+
+  # ------------------------------------------------------------------ the pair
+  worker:
+    profiles: [pair, worker]
+    image: mailadmin-worker:dev
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Docker Desktop: the socket is root:root 0660 inside containers, so GID 0 (on a Linux host: the GID of the docker group).
+    group_add: ["0"]
+    environment:
+      WORKER_READ_ONLY: "false"
+      WORKER_TOKEN: *test-token
+      MAILSERVER_CONTAINER: mailadmin-test-mailserver-1
+      # High, so the contract suite is never throttled; the breaker is tested on worker-breaker.
+      MAX_DELETES_PER_HOUR: "1000"
+      LOG_LEVEL: debug
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      mailadmin-internal:
+        ipv4_address: 10.231.78.21
+        # The worker's usual service name: portal-min reaches it by the
+        # portal's default WORKER_URL (http://mailadmin-worker:8081).
+        aliases: [mailadmin-worker]
+
+  worker-ro:
+    profiles: [pair, worker]
+    image: mailadmin-worker:dev
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    group_add: ["0"]
+    environment:
+      WORKER_READ_ONLY: "true"
+      WORKER_TOKEN: *test-token
+      MAILSERVER_CONTAINER: mailadmin-test-mailserver-1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      mailadmin-internal: { ipv4_address: 10.231.78.22 }
+
+  worker-breaker:
+    profiles: [pair, worker]
+    image: mailadmin-worker:dev
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    group_add: ["0"]
+    environment:
+      WORKER_READ_ONLY: "false"
+      WORKER_TOKEN: *test-token
+      MAILSERVER_CONTAINER: mailadmin-test-mailserver-1
+      MAX_DELETES_PER_HOUR: "10"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      mailadmin-internal: { ipv4_address: 10.231.78.23 }
+
+  portal:
+    profiles: [pair]
+    image: mailadmin-portal:dev
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    environment:
+      PUBLIC_URL: https://mailadmin.test
+      # Required since 0.2.0. The IP is the one the DNS stand-in gives mx1.example.test.
+      MAIL_SERVER_NAME: mx1.example.test
+      MAIL_SERVER_IP: 203.0.113.24
+      # Their defaults change in 0.2.0 (first label of MAIL_SERVER_NAME, no proxy, the server
+      # name); set as before so the existing tests see the same instance.
+      SERVER_LABEL: mx1
+      TRUSTED_PROXIES: 10.231.77.4
+      WORKER_URL: http://worker:8081
+      WORKER_TOKEN: *test-token
+      # v0.3: required from 0.3.0, no default; 0.2.0 ignores it.
+      ADMIN_SIGNIN: stack
+      OIDC_ISSUER: https://signin.test/realms/saas-stack
+      OIDC_DISCOVERY_URL: http://signin:8080/realms/saas-stack
+      APP_ID: mailadmin
+      PLATFORM_URL: http://signin:8080
+      APP_KEY: ssk_test_mailadmin_dummy_app_key_0000000000
+      BOOTSTRAP_SERVER_ADMINS: root@ops.test
+      SMTP_HOST: mailserver
+      SMTP_PORT: "587"
+      SMTP_USER: mailadmin@portal.test
+      SMTP_PASSWORD: Dummy-mailadmin-portal-0001
+      # The operator's name, as OPERATOR_NAME below (tests/lib/portal.ts SENDERS).
+      SMTP_FROM: "Example Hosting Mail-Verwaltung <mailadmin@portal.test>"
+      SMTP_TLS_SERVERNAME: mx1.example.test
+      SMTP_TLS_CA_FILE: /pki/ca.crt
+      DNS_SERVER_OVERRIDE: "10.231.77.53:53"
+      # v0.2: the instance settings of an operator. This instance shows them; portal-alt
+      # and portal-ro leave them unset (titles and texts without OPERATOR_NAME, times in UTC).
+      OPERATOR_NAME: Example Hosting
+      SIGNIN_NAME: Example Login
+      TIME_ZONE: Europe/Vienna
+      CLIENT_POP3: 995/tls
+      CLIENT_SIEVE: 4190/starttls
+      # Invented; nothing answers there. Only this instance has it, so /setup is seen with and
+      # without the webmail link.
+      WEBMAIL_URL: https://webmail.mailadmin.test
+      # An operator's own record; the default is v=spf1 a:{server} ~all.
+      # tests/lib/dns.ts SPF_SUGGESTION is this value.
+      DNS_SPF_SUGGESTION: "v=spf1 include:mail.newsletter.test include:mx1.example.test ~all"
+      # TEST: the rate limits are raised on THIS instance only, because every request of the
+      # runner comes from one address (matrix, uniform-answer timing with 30 requests per case).
+      # The limits at their real numbers are tested on portal-alt (security/ratelimits).
+      RL_PASSWORD_PER_ADDRESS: "100000"
+      RL_PASSWORD_PER_IP: "100000"
+      RL_LINK_PER_ADDRESS: "100000"
+      RL_LINK_PER_IP: "100000"
+      # The same for the public setup routes (/setup/apple, autoconfig, autodiscover; default 30
+      # per 15 minutes): matrix, browser and security all fetch them from the runner's address.
+      # The limit itself is tested on portal-alt (security/22-setup-limits).
+      RL_SETUP_PER_IP: "100000"
+      LOG_LEVEL: debug
+    volumes:
+      - mailadmin-data:/data
+      - pki:/pki:ro
+    networks:
+      default: { ipv4_address: 10.231.77.20 }
+      mailadmin-internal: { ipv4_address: 10.231.78.20 }
+
+  # A second instance with the default rate limits and short lifetimes (expired links and
+  # sessions, the limits at their exact numbers) in front of worker-breaker (the delete breaker
+  # as the portal shows it). Its database is a tmpfs: a restart is a fresh start. Same
+  # mailserver, its own app in the sign-in stand-in.
+  portal-alt:
+    profiles: [pair]
+    image: mailadmin-portal:dev
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp, "/data:uid=1000,gid=1000,mode=0700"]
+    environment: &portal-alt-env
+      PUBLIC_URL: https://alt.mailadmin.test
+      MAIL_SERVER_NAME: mx1.example.test
+      MAIL_SERVER_IP: 203.0.113.24
+      SERVER_LABEL: mx1
+      TRUSTED_PROXIES: 10.231.77.4
+      WORKER_URL: http://worker-breaker:8081
+      WORKER_TOKEN: *test-token
+      ADMIN_SIGNIN: stack
+      OIDC_ISSUER: https://signin.test/realms/saas-stack
+      OIDC_DISCOVERY_URL: http://signin:8080/realms/saas-stack
+      APP_ID: mailadmin-alt
+      PLATFORM_URL: http://signin:8080
+      APP_KEY: ssk_test_mailadmin_alt_dummy_app_key_00000
+      BOOTSTRAP_SERVER_ADMINS: root@ops.test
+      SMTP_HOST: mailserver
+      SMTP_PORT: "587"
+      SMTP_USER: mailadmin@portal.test
+      SMTP_PASSWORD: Dummy-mailadmin-portal-0001
+      # No operator on this instance (portal-ro inherits it and sends no mail).
+      SMTP_FROM: "Mail-Verwaltung <mailadmin@portal.test>"
+      SMTP_TLS_SERVERNAME: mx1.example.test
+      SMTP_TLS_CA_FILE: /pki/ca.crt
+      DNS_SERVER_OVERRIDE: "10.231.77.53:53"
+      RESET_LINK_TTL_SECONDS: "12"
+      ADMIN_LINK_TTL_SECONDS: "12"
+      RECOVERY_CONFIRM_TTL_SECONDS: "12"
+      MAILBOX_SESSION_SECONDS: "12"
+      # Short mail retries, so security/35-mail-outage can let a mail fail
+      # for good within seconds (default 5,15,45). portal-ro inherits it; it sends no mail there.
+      MAIL_RETRY_DELAYS_SECONDS: "1,2,3"
+      # TEST: the setup limit low (default 30 per 15 minutes), so security/22-setup-limits
+      # reaches it in a few requests; the window stays at its default 900 s. portal-ro sets
+      # the default again.
+      RL_SETUP_PER_IP: "4"
+      LOG_LEVEL: debug
+    volumes:
+      - pki:/pki:ro
+    networks:
+      default: { ipv4_address: 10.231.77.26 }
+      mailadmin-internal: { ipv4_address: 10.231.78.26 }
+
+  # A third instance in front of the read-only worker (the read-only switch, seen in the portal).
+  portal-ro:
+    profiles: [pair]
+    image: mailadmin-portal:dev
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp, "/data:uid=1000,gid=1000,mode=0700"]
+    environment:
+      <<: *portal-alt-env
+      PUBLIC_URL: https://ro.mailadmin.test
+      WORKER_URL: http://worker-ro:8081
+      APP_ID: mailadmin-ro
+      APP_KEY: ssk_test_mailadmin_ro_dummy_app_key_000000
+      RESET_LINK_TTL_SECONDS: "1800"
+      ADMIN_LINK_TTL_SECONDS: "86400"
+      RECOVERY_CONFIRM_TTL_SECONDS: "86400"
+      MAILBOX_SESSION_SECONDS: "900"
+      # The instance for the signing case "off": profile.sign is no write, so the
+      # read-only worker would sign; an unsigned profile here comes from this setting alone.
+      APPLE_PROFILE_SIGNING: "off"
+      RL_SETUP_PER_IP: "30"
+    volumes:
+      - pki:/pki:ro
+    networks:
+      default: { ipv4_address: 10.231.77.27 }
+      mailadmin-internal: { ipv4_address: 10.231.78.27 }
+
+  # v0.2: the portal with its required variables and nothing else, as an
+  # instance that updates to 0.2.0 without setting anything optional. Container hardening as on
+  # the others (not variables). It relies on the defaults: WORKER_URL http://mailadmin-worker:8081
+  # (the worker's alias), SMTP_HOST mailserver, no trusted proxy, UTC, APP_ID mailadmin.
+  # Not wired, on purpose: sign-in (APP_ID mailadmin belongs to the main portal; this key is
+  # unknown to the stand-in, so its registration keeps failing and never touches the main
+  # portal's client) and mail (no SMTP_TLS_CA_FILE, so the test CA is not trusted).
+  # tests/run.sh starts it with the pair (security/82-minimal); https://min.mailadmin.test via edge.
+  portal-min:
+    profiles: [minimal]
+    image: mailadmin-portal:dev
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp, "/data:uid=1000,gid=1000,mode=0700"]
+    environment:
+      PUBLIC_URL: https://min.mailadmin.test
+      WORKER_TOKEN: *test-token
+      # v0.3: a required variable from 0.3.0 on (no default).
+      ADMIN_SIGNIN: stack
+      OIDC_ISSUER: https://signin.test/realms/saas-stack
+      PLATFORM_URL: http://signin:8080
+      APP_KEY: ssk_test_mailadmin_min_not_registered_00000
+      SMTP_USER: mailadmin@portal.test
+      SMTP_PASSWORD: Dummy-mailadmin-portal-0001
+      SMTP_FROM: mailadmin@portal.test
+      MAIL_SERVER_NAME: mx1.example.test
+      MAIL_SERVER_IP: 203.0.113.24
+    networks:
+      default: { ipv4_address: 10.231.77.28 }
+      mailadmin-internal: { ipv4_address: 10.231.78.28 }
+
+  # ------------------------------------------------------------------ v0.3: the sign-in modes
+  # Profile v03. They need a 0.3.0 portal image; tests/run.sh does not start them yet.
+  # Each has its own database (tmpfs: a restart is a fresh start) and its own name behind the
+  # edge. All five use the normal worker and the same mailserver.
+  #   portal-oidc  ADMIN_SIGNIN=oidc against the sign-in stand-in, with the fixed client
+  #   portal-dex   ADMIN_SIGNIN=oidc against Dex (a real provider, no end-session endpoint)
+  #   portal-pw    ADMIN_SIGNIN=off, ADMIN_MAILBOX_SIGNIN=on, root@ops.test the bootstrap admin
+  #   portal-both  ADMIN_SIGNIN=stack and ADMIN_MAILBOX_SIGNIN=on
+  portal-oidc:
+    profiles: [v03]
+    image: mailadmin-portal:dev
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp, "/data:uid=1000,gid=1000,mode=0700"]
+    environment:
+      <<: *portal-v03-env
+      PUBLIC_URL: https://oidc.mailadmin.test
+      ADMIN_SIGNIN: oidc
+      OIDC_ISSUER: https://signin.test/realms/saas-stack
+      OIDC_DISCOVERY_URL: http://signin:8080/realms/saas-stack
+      OIDC_CLIENT_ID: mailadmin-oidc-fixed
+      OIDC_CLIENT_SECRET: *oidc-fixed-secret
+      # Bait: in mode oidc these are neither required nor read. The key is a real
+      # one of the stand-in (app mailadmin-oidc), so a registration would succeed and be
+      # counted; security/86-oidc fails if one is counted for this portal.
+      APP_ID: mailadmin-oidc
+      PLATFORM_URL: http://signin:8080
+      APP_KEY: ssk_test_mailadmin_oidc_bait_app_key_00000
+    volumes:
+      - pki:/pki:ro
+    networks:
+      default: { ipv4_address: 10.231.77.29 }
+      mailadmin-internal: { ipv4_address: 10.231.78.29 }
+
+  # As portal-oidc, with a second fixed client and OIDC_EMAIL_VERIFIED=ignore:
+  # an address without the email_verified claim gets in here, not on portal-oidc. No bait.
+  portal-oidc-ignore:
+    profiles: [v03]
+    image: mailadmin-portal:dev
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp, "/data:uid=1000,gid=1000,mode=0700"]
+    environment:
+      <<: *portal-v03-env
+      PUBLIC_URL: https://oidc-ignore.mailadmin.test
+      ADMIN_SIGNIN: oidc
+      OIDC_ISSUER: https://signin.test/realms/saas-stack
+      OIDC_DISCOVERY_URL: http://signin:8080/realms/saas-stack
+      OIDC_CLIENT_ID: mailadmin-oidc-ignore
+      OIDC_CLIENT_SECRET: *oidc-fixed-secret
+      OIDC_EMAIL_VERIFIED: ignore
+    volumes:
+      - pki:/pki:ro
+    networks:
+      default: { ipv4_address: 10.231.77.33 }
+      mailadmin-internal: { ipv4_address: 10.231.78.33 }
+
+  portal-dex:
+    profiles: [v03]
+    image: mailadmin-portal:dev
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp, "/data:uid=1000,gid=1000,mode=0700"]
+    environment:
+      <<: *portal-v03-env
+      PUBLIC_URL: https://dex.mailadmin.test
+      ADMIN_SIGNIN: oidc
+      # Dex names every URL by its issuer, so discovery, token and keys go through the edge
+      # (https://dex.test); Node trusts the test CA for that (a Node setting, not the portal's).
+      # None of the stack's variables (APP_ID, PLATFORM_URL, APP_KEY): mode oidc starts without.
+      OIDC_ISSUER: https://dex.test/dex
+      OIDC_CLIENT_ID: mailadmin-dex
+      OIDC_CLIENT_SECRET: *dex-secret
+      NODE_EXTRA_CA_CERTS: /pki/ca.crt
+    volumes:
+      - pki:/pki:ro
+    networks:
+      default: { ipv4_address: 10.231.77.30 }
+      mailadmin-internal: { ipv4_address: 10.231.78.30 }
+
+  portal-pw:
+    profiles: [v03]
+    image: mailadmin-portal:dev
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp, "/data:uid=1000,gid=1000,mode=0700"]
+    environment:
+      <<: *portal-v03-env
+      PUBLIC_URL: https://pw.mailadmin.test
+      # No sign-in service at all, so no OIDC_* and no stack variables. root@ops.test (the
+      # bootstrap admin of the anchor) is a mailbox of the stack (fixtures.json) and counts as
+      # released while no service is on. The rate limits stay at their defaults
+      # (5 per address, 20 per IP in 15 minutes): the shared counters are tested here.
+      ADMIN_SIGNIN: "off"
+      ADMIN_MAILBOX_SIGNIN: "on"
+    volumes:
+      - pki:/pki:ro
+    networks:
+      default: { ipv4_address: 10.231.77.31 }
+      mailadmin-internal: { ipv4_address: 10.231.78.31 }
+
+  portal-both:
+    profiles: [v03]
+    image: mailadmin-portal:dev
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp, "/data:uid=1000,gid=1000,mode=0700"]
+    environment:
+      <<: *portal-v03-env
+      PUBLIC_URL: https://both.mailadmin.test
+      ADMIN_SIGNIN: stack
+      ADMIN_MAILBOX_SIGNIN: "on"
+      OIDC_ISSUER: https://signin.test/realms/saas-stack
+      OIDC_DISCOVERY_URL: http://signin:8080/realms/saas-stack
+      APP_ID: mailadmin-both
+      PLATFORM_URL: http://signin:8080
+      APP_KEY: ssk_test_mailadmin_both_dummy_app_key_0000
+      # TEST: raised as on the main portal, because the attack and timing tests sign in many
+      # times from the runner's one address. The limits at their numbers are on portal-pw.
+      RL_PASSWORD_PER_ADDRESS: "100000"
+      RL_PASSWORD_PER_IP: "100000"
+      RL_LINK_PER_ADDRESS: "100000"
+      RL_LINK_PER_IP: "100000"
+    volumes:
+      - pki:/pki:ro
+    networks:
+      default: { ipv4_address: 10.231.77.32 }
+      mailadmin-internal: { ipv4_address: 10.231.78.32 }
+
+  # ------------------------------------------------------------------ test drivers
+  runner:
+    profiles: [run]
+    image: mailadmin-test-tools:dev
+    build:
+      context: ../..
+      dockerfile: tests/Dockerfile
+    # root: the Docker socket is root:root 0660 on Docker Desktop. The runner uses it only for
+    # exec/inspect/stop/start on containers named mailadmin-test-* (enforced in lib/docker.ts).
+    user: "0:0"
+    environment: &runner-env
+      MAILSERVER_CONTAINER: mailadmin-test-mailserver-1
+      COMPOSE_PROJECT: mailadmin-test
+      WORKER_URL: http://worker:8081
+      WORKER_RO_URL: http://worker-ro:8081
+      WORKER_BREAKER_URL: http://worker-breaker:8081
+      WORKER_TOKEN: *test-token
+      PORTAL_URL: https://mailadmin.test
+      SIGNIN_CONTROL_URL: http://signin:8080
+      DNS_CONTROL_URL: http://dns:8053
+      BADCLIENT_URL: http://badclient:8080
+      NODE_EXTRA_CA_CERTS: /pki/ca.crt
+      RESULTS_DIR: /results
+      # v0.3: the client secrets the portals of profile v03 are given (99-secrecy, 03-dex).
+      OIDC_FIXED_CLIENT_SECRET: *oidc-fixed-secret
+      DEX_CLIENT_SECRET: *dex-secret
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - pki:/pki:ro
+      - results:/results
+    networks:
+      default: { ipv4_address: 10.231.77.10 }
+      mailadmin-internal: { ipv4_address: 10.231.78.10 }
+
+  browser:
+    profiles: [browser]
+    image: mailadmin-test-browser:dev
+    build:
+      context: ../..
+      dockerfile: tests/browser/Dockerfile
+    # Playwright (Chromium) plus the same libraries as the runner: it prepares state through the
+    # worker and reads the proof (mail, files) from the mailserver like the runner does, so it
+    # gets the same socket, networks and environment. Root for the socket (see runner).
+    user: "0:0"
+    environment:
+      <<: *runner-env
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - pki:/pki:ro
+      - results:/results
+    networks:
+      default: { ipv4_address: 10.231.77.11 }
+      mailadmin-internal: { ipv4_address: 10.231.78.11 }
+
+networks:
+  default:
+    internal: true
+    ipam:
+      config: [{ subnet: 10.231.77.0/24 }]
+  mailadmin-internal:
+    internal: true
+    ipam:
+      config: [{ subnet: 10.231.78.0/24 }]
+
+volumes:
+  mail-data:
+  mail-state:
+  mail-logs:
+  config:
+  letsencrypt:
+  pki:
+  results:
+  mailadmin-data:
+  dex:

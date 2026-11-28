@@ -1,0 +1,168 @@
+# docker-mailserver with its self-service portal: one whole stack to start from.
+#
+#   mailserver         docker-mailserver, the mail server itself
+#   mailadmin-portal   the web pages for mailbox owners, domain admins and server admins
+#   mailadmin-worker   the one program that changes the mail server; only it has the Docker socket
+#
+# Start it:
+#
+#   cp env.example .env        # next to this file; then fill in every line of its first part
+#   docker compose up -d
+#
+# While a value is missing, docker compose stops and names it. This file holds no value of
+# yours: they all come from .env.
+#
+# A new docker-mailserver waits two minutes for its first mailbox and stops without one, so
+# make the mailboxes right after the first start (the bootstrap admin's, and the one the
+# portal sends from):
+#
+#   docker exec -ti mailserver setup email add admin@example.com
+#
+# You run docker-mailserver already? Keep your own service: take the two mailadmin services,
+# the volume mailadmin-data and the network mailadmin-internal into your file, and set
+# MAILSERVER_CONTAINER to the name of your container.
+
+services:
+  mailserver:
+    # Version 16.0.1, by the digest this project's tests run against. The digest decides what
+    # is pulled; the tag in front of it only says which version that is.
+    image: ghcr.io/docker-mailserver/docker-mailserver:16.0.1@sha256:d0fe7668defe157aad57ea31b1707ad1e2fb57d7a91bdf17cbdf876549946c86
+    # A fixed name: the worker finds the mail server by it (MAILSERVER_CONTAINER below).
+    container_name: mailserver
+    hostname: ${MAIL_SERVER_NAME:?set it in .env (the host name of the mail server)}
+    restart: unless-stopped
+    stop_grace_period: 1m
+    environment:
+      # What the portal's pages for bans and quotas work with. Every other setting is
+      # docker-mailserver's own default; its documentation lists them:
+      # https://docker-mailserver.github.io/docker-mailserver/v16.0/config/environment/
+      ENABLE_FAIL2BAN: "1"
+      ENABLE_QUOTAS: "1"
+      # TLS is yours to set up, in one of the ways docker-mailserver documents:
+      # https://docker-mailserver.github.io/docker-mailserver/v16.0/config/security/ssl/
+      # Do it before the mail ports are open to the internet: without a certificate the mail
+      # server offers no STARTTLS, and port 587 takes passwords unencrypted.
+      # The portal needs it too: it sends its own mails (links to set a password, notices to
+      # admins) through this server's port 587 with STARTTLS, and checks that the certificate
+      # names MAIL_SERVER_NAME.
+      # SSL_TYPE: letsencrypt
+    ports:
+      - "25:25"     # SMTP, mail from other servers
+      - "143:143"   # IMAP with STARTTLS
+      - "465:465"   # submission, TLS
+      - "587:587"   # submission with STARTTLS
+      - "993:993"   # IMAP, TLS
+    volumes:
+      - mail-data:/var/mail/
+      - mail-state:/var/mail-state/
+      - mail-logs:/var/log/mail/
+      - mail-config:/tmp/docker-mailserver/
+      # For SSL_TYPE letsencrypt, the certificates of the host:
+      # - /etc/letsencrypt:/etc/letsencrypt:ro
+    cap_add:
+      - NET_ADMIN   # Fail2ban sets firewall rules
+    healthcheck:
+      test: "ss --listening --tcp | grep -P 'LISTEN.+:smtp' || exit 1"
+      timeout: 3s
+      interval: 5s
+      start_period: 120s
+      retries: 3
+
+  mailadmin-portal:
+    # By tag; the release notes list the digest of every release, and docs/install.md shows
+    # how to put it behind the tag.
+    image: ghcr.io/ittrail/docker-mailserver-portal:v0.3.1
+    restart: unless-stopped
+    depends_on:
+      - mailadmin-worker
+    # Plain HTTP, for a reverse proxy that serves the host name of PUBLIC_URL over https.
+    # Published on 127.0.0.1 only, which is right for a proxy on this host. For a proxy on
+    # another host, write this host's address in the network the two share in place of
+    # 127.0.0.1: an address only the proxy reaches, never a public one. In both cases name
+    # the proxy in TRUSTED_PROXIES.
+    ports:
+      - "127.0.0.1:${PORTAL_PORT:-8080}:8080"
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:?set it in .env (the https address people open the portal under)}
+      MAIL_SERVER_NAME: ${MAIL_SERVER_NAME:?set it in .env (the host name of the mail server)}
+      MAIL_SERVER_IP: ${MAIL_SERVER_IP:?set it in .env (the public address of the mail server)}
+      WORKER_TOKEN: ${WORKER_TOKEN:?set it in .env (a random secret of at least 32 characters)}
+
+      # --- Who may sign in as an admin, and how (docs/sign-in.md).
+      # "off" with the mailbox switch "on": no sign-in service is needed. Admins sign in with
+      # the password of their own mailbox. The addresses of BOOTSTRAP_SERVER_ADMINS are the
+      # first server admins; they add every further admin and release this sign-in for them.
+      ADMIN_SIGNIN: "off"
+      ADMIN_MAILBOX_SIGNIN: "on"
+      BOOTSTRAP_SERVER_ADMINS: ${BOOTSTRAP_SERVER_ADMINS:?set it in .env (the address of the first server admin)}
+      # "oidc", any OpenID Connect provider: write "oidc" above, take the "#" off these three
+      # lines and fill in the three values in .env.
+      # OIDC_ISSUER: ${OIDC_ISSUER:?set it in .env}
+      # OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?set it in .env}
+      # OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?set it in .env}
+      # "stack", the sign-in stack with its platform: write "stack" above, take the "#" off
+      # these three lines and fill in the three values in .env.
+      # OIDC_ISSUER: ${OIDC_ISSUER:?set it in .env}
+      # PLATFORM_URL: ${PLATFORM_URL:?set it in .env}
+      # APP_KEY: ${APP_KEY:?set it in .env}
+
+      # --- The mailbox the portal sends its own mails from, through mailserver:587.
+      SMTP_USER: ${SMTP_USER:?set it in .env (the address of the mailbox the portal sends from)}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:?set it in .env (the password of the mailbox the portal sends from)}
+      SMTP_FROM: ${SMTP_FROM:?set it in .env (the sender of the portal's mails)}
+
+      # --- The reverse proxy in front of the portal, as the portal sees it. Empty: no proxy
+      # is trusted, and every visitor counts as the proxy's address.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+
+      # --- Everything else is optional and has a default; docs/configuration.md lists all
+      # settings. Some that most servers set:
+      # OPERATOR_NAME: Example Hosting
+      # WEBMAIL_URL: https://webmail.example.com
+      # TIME_ZONE: Europe/Berlin
+    volumes:
+      - mailadmin-data:/data
+    networks:
+      - default               # the mail server (port 587) and DNS
+      - mailadmin-internal    # the worker
+
+  mailadmin-worker:
+    image: ghcr.io/ittrail/docker-mailserver-portal-worker:v0.3.1
+    restart: unless-stopped
+    environment:
+      # Read-only to begin with: the pages show what is there, and nothing can be changed.
+      # Look around first; the literal "false" lets the portal make changes.
+      WORKER_READ_ONLY: "true"
+      WORKER_TOKEN: ${WORKER_TOKEN:?set it in .env (a random secret of at least 32 characters)}
+      # The container_name of the mail server above.
+      MAILSERVER_CONTAINER: mailserver
+    user: "1000:1000"
+    # The group that owns /var/run/docker.sock on this host. There is no default: a wrong
+    # group would leave the worker without the socket.
+    group_add:
+      - "${DOCKER_GID:?set it in .env (the group of the Docker socket on this host)}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    # No port and no way out: only the portal reaches the worker.
+    networks:
+      - mailadmin-internal
+
+volumes:
+  mail-data:
+  mail-state:
+  mail-logs:
+  mail-config:
+  mailadmin-data:
+
+networks:
+  mailadmin-internal:
+    internal: true

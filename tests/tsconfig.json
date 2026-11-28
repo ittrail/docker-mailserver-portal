@@ -1,0 +1,20 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "./dist",
+    "rootDir": ".",
+    "types": ["node"],
+    "declaration": false,
+    "declarationMap": false
+  },
+  "include": [
+    "lib/**/*.ts",
+    "mocks/**/*.ts",
+    "contract/**/*.ts",
+    "matrix/**/*.ts",
+    "security/**/*.ts",
+    "browser/**/*.ts",
+    "stack/seed/fixtures.json"
+  ],
+  "exclude": ["node_modules", "dist"]
+}

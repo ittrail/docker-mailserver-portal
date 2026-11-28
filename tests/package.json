@@ -1,0 +1,22 @@
+{
+  "name": "@mailadmin/tests",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Test environment and cross-cutting tests for mailadmin: the real docker-mailserver image, stand-ins for the sign-in stack, DNS and the proxy, worker contract tests, rights matrix, security tests.",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@mailadmin/contract": "file:../packages/contract",
+    "@saas-stack/oidc": "file:../vendor/saas-stack-oidc"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}

@@ -1,0 +1,4 @@
+*
+!tests/stack/seed/fixtures.json
+!tests/stack/seed/postfix-virtual.cf
+!tests/stack/seed/seed.py

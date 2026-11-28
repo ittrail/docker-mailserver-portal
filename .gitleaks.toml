@@ -1,0 +1,26 @@
+# gitleaks configuration of this repository: the default rules and one exception.
+title = "docker-mailserver-portal"
+
+[extend]
+useDefault = true
+
+# The invented passwords of the test stack, which the rule for generic secrets takes for real
+# ones. Both conditions must hold: the finding lies in one of these two files AND the secret
+# has the shape of those passwords, Dummy-<words>-<four digits>. Anything else in these files
+# is reported, and so is a password of this shape anywhere else.
+#
+# It is bound to that one rule on purpose. An exception for all rules that names paths makes
+# gitleaks (seen with 8.30.0) skip those files altogether when it reads a folder, whatever
+# the condition says.
+[[allowlists]]
+description = "invented passwords of the test stack"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = [
+  '''(^|/)tests/stack/seed/fixtures\.json$''',
+  '''(^|/)tests/contract/12-passwords\.test\.ts$''',
+]
+regexTarget = "secret"
+regexes = [
+  '''^Dummy-[a-z0-9]+(-[a-z0-9]+)*-[0-9]{4}$''',
+]
