@@ -3,7 +3,7 @@
  * screenshots, and the mail proofs. Everything a test reads back as proof comes from the
  * mailserver (IMAP, the Maildir), not from the portal's own pages.
  */
-import { expect, test as base, type Page, type TestInfo } from '@playwright/test';
+import { expect, test as base, type Locator, type Page, type TestInfo } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ENV } from '../lib/env.js';
@@ -22,13 +22,17 @@ export function langOf(info: TestInfo): 'de' | 'en' {
   return info.project.name.startsWith('en') ? 'en' : 'de';
 }
 
-/** The admin sign-in a person does: start page → stand-in → pick the person → back on the portal. */
-export async function adminSignIn(page: Page, email: string): Promise<void> {
-  await page.goto('/');
+/**
+ * The admin sign-in a person does: start page → stand-in → pick the person → back on the
+ * portal. `portal` is the origin of another instance in front of the same stand-in
+ * (portal-ro); the default is the main portal.
+ */
+export async function adminSignIn(page: Page, email: string, portal: string = PORTAL): Promise<void> {
+  await page.goto(`${portal}/`);
   await page.getByTestId('start-admin-login').click();
   await page.waitForURL((u) => u.origin === SIGNIN, { timeout: 30_000 });
   await page.locator(`a[data-email="${email}"]`).click();
-  await page.waitForURL((u) => u.origin === PORTAL, { timeout: 30_000 });
+  await page.waitForURL((u) => u.origin === portal, { timeout: 30_000 });
 }
 
 export async function mailboxLogin(page: Page, address: string, password: string): Promise<void> {
@@ -46,12 +50,82 @@ export interface Box {
 
 /** A new mailbox created at the worker (the flows under test are elsewhere). */
 export async function freshMailbox(domain: string, prefix = 'br'): Promise<Box> {
-  const local = freshLocal(prefix);
-  const box = { address: `${local}@${domain}`, password: `Dummy-${local}-0001` };
+  return namedMailbox(`${freshLocal(prefix)}@${domain}`);
+}
+
+/** The same with a given address, for the pictures (`PICTURE`). The address must be free. */
+export async function namedMailbox(address: string): Promise<Box> {
+  const box = { address, password: `Dummy-${address.split('@')[0]}-0001` };
   recordSecret(box.password);
   ok(await callWorker('mailbox.create', serverAdmin, box));
   await applied();
   return box;
+}
+
+/* ------------------------------------------------------------------ names in the pictures */
+
+/**
+ * What the picture tests create themselves (99-screenshots and the picture steps of 13-v03),
+ * under names a reader takes for an example: a first name for a mailbox, a small workshop
+ * for the domain. Fixed, so a picture looks the same in every run. The mailboxes differ in
+ * the two languages, because the projects "de" and "en" run one after the other on one
+ * stack and each creates its own. tests/run.sh starts every run from fresh volumes; on a
+ * kept stack a second run finds the mailboxes taken and fails when it creates them. The
+ * long address of pictures 08 and 09 is `LONG_SENDONLY` below, one for both languages.
+ *
+ * Kept true by hand:
+ * - No address here ends with another address of its domain, seeded ones (stack/seed)
+ *   included, and none is the end of another: the mailserver finds accounts, alias logins
+ *   and quota lines by an unanchored search (docs/dms-notes.md F11, F16), and tests rely on
+ *   which addresses form such a pair.
+ * - `PICTURE_DOMAIN` contains `PICTURE_DOMAIN_FILTER`, and so do four seeded domains.
+ */
+export const PICTURE = {
+  en: {
+    /** 03, the form behind a reset link */
+    reset: 'oscar@gamma.test',
+    /** 04, the mailbox owner's page (and a row of 21) */
+    owner: 'sophie@alpha.test',
+    /** v03-quota-*, the title of the mailbox page */
+    quota: 'olivia@gamma.test',
+    /** v03-release-dialog */
+    release: 'henry@gamma.test',
+    /** v03-owner-usage */
+    usage: 'grace@gamma.test',
+    /** 09, typed into the form for a new mailbox */
+    newLocal: 'new',
+    /** 15, the note of a permanent exception */
+    ignoreNote: 'Office router (test)',
+  },
+  de: {
+    reset: 'paula@gamma.test',
+    owner: 'clara@alpha.test',
+    quota: 'jonas@gamma.test',
+    release: 'marie@gamma.test',
+    usage: 'felix@gamma.test',
+    newLocal: 'neu',
+    ignoreNote: 'Büro-Router (Test)',
+  },
+} as const;
+
+/**
+ * The domain of pictures 06, 07, 12 and 13. One for both languages: the project that comes
+ * first adds it, the other finds it. A second one would be a row of the other language in
+ * the domain list of picture 07.
+ */
+export const PICTURE_DOMAIN = 'metal-workshop.test';
+
+/**
+ * Picture 07 is the domain list with this in its filter "name contains". It leaves
+ * `PICTURE_DOMAIN` and beta.test, eta.test, theta.test and zeta.test. The domains other
+ * specs added before have random names (a letter prefix, then 14 letters and digits), which
+ * hold these three letters in about one run of a thousand.
+ */
+export const PICTURE_DOMAIN_FILTER = 'eta';
+
+/** The names for the language of the running project. */
+export function pictureNames(): (typeof PICTURE)['de' | 'en'] {
+  return PICTURE[langOf(base.info())];
 }
 
 export function newPassword(): string {
@@ -83,15 +157,67 @@ export async function fillPassword(scope: Page | ReturnType<Page['locator']>, pw
   await scope.getByTestId('password-again').fill(pw);
 }
 
-/** Full-page PNG at 1280 px, and at 360 px too when `mobile`. */
-export async function shot(page: Page, name: string, opts: { mobile?: boolean } = {}): Promise<void> {
+/** Width and height of a PNG file, from its header. */
+function pngSize(file: string): { width: number; height: number } {
+  const head = fs.readFileSync(file).subarray(16, 24);
+  return { width: head.readUInt32BE(0), height: head.readUInt32BE(4) };
+}
+
+/** Moves the window over the page at once, without animation, and returns where it was. */
+async function scrollWindow(page: Page, to: { x: number; y: number }): Promise<{ x: number; y: number }> {
+  return page.evaluate((t) => {
+    const w = globalThis as unknown as { scrollX: number; scrollY: number; scrollTo(o: { left: number; top: number; behavior: string }): void };
+    const was = { x: w.scrollX, y: w.scrollY };
+    w.scrollTo({ left: t.x, top: t.y, behavior: 'instant' });
+    return was;
+  }, to);
+}
+
+/** The window of every 1280 px picture; `<name>-<lang>-1280-top.png` has exactly this size. */
+const WIDE = { width: 1280, height: 900 };
+
+/**
+ * PNG `<name>-<lang>-1280.png`, and `<name>-<lang>-360.png` too when `mobile`: the full page,
+ * or with `only` just that part of it with a margin of 16 px around. Every full page at
+ * 1280 px also leaves `<name>-<lang>-1280-top.png`: the window at the top of the page, 1280
+ * by 900 px, for places where pictures of one size stand side by side. `lang` is the
+ * language of the running project, and the page must say it is in that language: a German
+ * page under an English name would be a wrong picture.
+ */
+export async function shot(page: Page, name: string, opts: { mobile?: boolean; only?: Locator } = {}): Promise<void> {
+  const lang = langOf(base.info());
+  await expect(page.locator('html'), `${name}: the page is not in the language of the project (${lang})`).toHaveAttribute('lang', lang);
   fs.mkdirSync(SHOTS, { recursive: true });
+  const take = async (width: number): Promise<void> => {
+    const file = path.join(SHOTS, `${name}-${lang}-${width}.png`);
+    if (!opts.only) {
+      await page.screenshot({ path: file, fullPage: true });
+      return;
+    }
+    // with fullPage the clip counts from the top of the document and is cut at its edges
+    const at = await opts.only.evaluate((e) => {
+      const r = (e as unknown as { getBoundingClientRect(): { x: number; y: number; width: number; height: number } }).getBoundingClientRect();
+      const w = globalThis as unknown as { scrollX: number; scrollY: number };
+      return { x: r.x + w.scrollX, y: r.y + w.scrollY, width: r.width, height: r.height };
+    });
+    const m = 16;
+    const x = Math.max(0, at.x - m);
+    const y = Math.max(0, at.y - m);
+    await page.screenshot({ path: file, fullPage: true, clip: { x, y, width: at.x + at.width + m - x, height: at.y + at.height + m - y } });
+  };
   const before = page.viewportSize();
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.screenshot({ path: path.join(SHOTS, `${name}-1280.png`), fullPage: true });
+  await page.setViewportSize(WIDE);
+  await take(1280);
+  if (!opts.only) {
+    const top = path.join(SHOTS, `${name}-${lang}-1280-top.png`);
+    const was = await scrollWindow(page, { x: 0, y: 0 });
+    await page.screenshot({ path: top });
+    await scrollWindow(page, was); // a test goes on where it was
+    expect(pngSize(top), `${name}: the picture of the top of the page`).toEqual(WIDE);
+  }
   if (opts.mobile) {
     await page.setViewportSize({ width: 360, height: 780 });
-    await page.screenshot({ path: path.join(SHOTS, `${name}-360.png`), fullPage: true });
+    await take(360);
     // soft: the remaining screenshots are still taken, the test fails at its end
     const o = await sideScroll(page);
     expect.soft(o.scrollWidth, `${name} at 360 px scrolls sideways; widest: ${o.wide.join(', ')}`).toBeLessThanOrEqual(o.clientWidth);
@@ -183,9 +309,10 @@ export const test = base.extend<{ narrowPagesDoNotScrollSideways: void }>({
 /**
  * A send-only mailbox with a realistic long address (local part of 40 characters) in
  * kappa.test (catch-all → first@kappa.test). Made once per stack; the mailbox list test and
- * the screenshot of the catch-all list both show it.
+ * the screenshot of the catch-all list both show it, in both languages: an English name,
+ * because the English pictures are the ones the documentation shows.
  */
-export const LONG_SENDONLY = 'rechnungseingang.niederlassung-wien-2026@kappa.test';
+export const LONG_SENDONLY = 'accounts-payable.branch-office-york-2026@kappa.test';
 
 export async function ensureLongSendOnly(): Promise<string> {
   const got = await callWorker('mailbox.get', serverAdmin, { address: LONG_SENDONLY });

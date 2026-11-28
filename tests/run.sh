@@ -24,7 +24,9 @@
 #            contains it, e.g. `tests/run.sh contract 17-guards`; for browser it is
 #            Playwright's file filter, e.g. `tests/run.sh browser fail2ban`
 #
-# Screenshots of the browser suite land in tests/.artifacts/screenshots/ (git-ignored).
+# Screenshots of the browser suite land in tests/.artifacts/screenshots/ (git-ignored), as
+# <name>-<language>-<width>.png, the top of a page as <name>-<language>-1280-top.png;
+# scripts/update-screenshots.sh takes the documentation's from there.
 #
 # Every run starts from FRESH volumes (seeded again), prints one summary table and exits
 # non-zero if anything failed. --keep leaves the stack up for debugging; remove it later with

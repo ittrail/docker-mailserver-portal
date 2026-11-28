@@ -5,9 +5,9 @@
  * only, root@ops.test the bootstrap server admin). Profile v03; needs the 0.3.0 portal image.
  *
  * Every test is an attack and names the rule it pins ("Pins:"): without that rule the attack
- * gets through and the test fails. The way back to 0.2.0 and forward again is
- * security/84-db-way-back; releases stored while the switch is off are security/89-switch-off;
- * uniform answers, timing, shared counters and CSRF are security/88-admin-login.
+ * gets through and the test fails. Releases stored while the switch is off are
+ * security/89-switch-off; uniform answers, timing, shared counters and CSRF are
+ * security/88-admin-login.
  */
 import { before, test } from 'node:test';
 import assert from 'node:assert/strict';

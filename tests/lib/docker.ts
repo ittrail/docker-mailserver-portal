@@ -257,7 +257,7 @@ export async function exec(container: string, argv: readonly string[], opts: Exe
   return { exitCode, stdout, stderr };
 }
 
-/* ------------------------------------------------------------------ v0.3 (security/84-db-way-back) */
+/* ------------------------------------------------------------------ v0.3 (lib/in-place.ts) */
 
 /** The image ID of a local image (`sha256:…`), or null when it is not present. Reads only. */
 export async function imageId(ref: string): Promise<string | null> {

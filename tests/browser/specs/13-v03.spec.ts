@@ -1,8 +1,10 @@
 /**
  * v0.3 in the browser: the quota input and the storage block at 360 px and 1280 px, the
- * sign-in page with both ways, the release dialog by keyboard, the owner's usage bar. Each
- * leaves a screenshot in tests/.artifacts/screenshots/ (v03-*). Needs the 0.3.0 pair and, for
- * the last two, profile v03 (portal-both).
+ * sign-in page with both ways and the one with the mailbox password only, the release dialog
+ * by keyboard, the owner's usage bar. Each leaves a screenshot in
+ * tests/.artifacts/screenshots/ (v03-*-<lang>-<width>.png, the language of the running
+ * project). The sign-in pages and the release dialog need profile v03 (portal-both, portal-pw).
+ * The mailboxes the pictures show have readable names: `PICTURE` in ../helpers.ts.
  *
  * Testids come from `PH` in tests/lib/v03.ts (read in the portal source), plus
  * `quota-error-size_ambiguous` and
@@ -15,9 +17,10 @@ import { ensureAdmins } from '../../lib/portal.js';
 import { MiB, fill, unfill } from '../../lib/quota.js';
 import { callWorker, ok, serverAdmin } from '../../lib/worker.js';
 import { PH } from '../../lib/v03.js';
-import { adminSignIn, detailPath, freshMailbox, mailboxLogin, shot, test } from '../helpers.js';
+import { adminSignIn, detailPath, mailboxLogin, namedMailbox, pictureNames, shot, test } from '../helpers.js';
 
 const BOTH = new URL(ENV.portalBothUrl).origin;
+const PW = new URL(ENV.portalPwUrl).origin;
 const SIGNIN = new URL(ENV.signinPublicUrl).origin;
 
 test.beforeAll(async () => {
@@ -25,7 +28,7 @@ test.beforeAll(async () => {
 });
 
 test('quota on the mailbox page: "50.000" is refused as ambiguous, then 1 GB is set with the size input, seen in the list, and removed (360 px and 1280 px)', async ({ page }) => {
-  const box = await freshMailbox('gamma.test', 'bq');
+  const box = await namedMailbox(pictureNames().quota);
   await adminSignIn(page, 'root@ops.test');
   await page.goto(detailPath(box.address));
   const form = page.getByTestId(PH.quotaForm);
@@ -37,6 +40,9 @@ test('quota on the mailbox page: "50.000" is refused as ambiguous, then 1 GB is 
   await expect(page.getByTestId('quota-error-size_ambiguous')).toBeVisible();
   await shot(page, 'v03-quota-ambiguous', { mobile: true });
   expect(ok(await callWorker('mailbox.get', serverAdmin, { address: box.address })).quotaBytes).toBeNull();
+  // the form as it first appears, filled in: without the message of the refused input above it
+  await page.goto(detailPath(box.address));
+  await expect(page.getByTestId('quota-error-size_ambiguous')).toHaveCount(0);
   // field names as PH.quotaFields (source): the text input and the unit select
   await page.getByTestId(PH.quotaForm).locator('input[name="size"]').fill('1');
   await page.getByTestId(PH.quotaForm).locator('select[name="unit"]').selectOption('GB');
@@ -94,8 +100,15 @@ test('portal-both: the sign-in page shows both ways (360 px and 1280 px); the se
   await page.waitForURL((u) => u.origin === SIGNIN, { timeout: 30_000 });
 });
 
+test('portal-pw: without a sign-in service the sign-in page shows the form for the mailbox password and nothing else (360 px and 1280 px)', async ({ page }) => {
+  await page.goto(`${PW}/admin/login`);
+  for (const id of [PH.loginForm, 'admin-login-address', 'admin-login-password', 'admin-login-submit']) await expect(page.getByTestId(id)).toBeVisible();
+  for (const id of [PH.loginService, PH.loginOr]) await expect(page.getByTestId(id)).toHaveCount(0);
+  await shot(page, 'v03-signin-mailbox', { mobile: true });
+});
+
 test('portal-both: the release dialog works by keyboard alone; the address then signs in with its password', async ({ page }) => {
-  const box = await freshMailbox('gamma.test', 'bk');
+  const box = await namedMailbox(pictureNames().release);
   await page.goto(`${BOTH}/admin/login`);
   await page.getByTestId(PH.loginService).click();
   await page.waitForURL((u) => u.origin === SIGNIN, { timeout: 30_000 });
@@ -127,7 +140,7 @@ test('portal-both: the release dialog works by keyboard alone; the address then 
 });
 
 test('the owner sees how full the mailbox is: a bar with usage and limit, no way to change it (360 px and 1280 px)', async ({ page }) => {
-  const box = await freshMailbox('gamma.test', 'bu');
+  const box = await namedMailbox(pictureNames().usage);
   ok(await callWorker('mailbox.setQuota', serverAdmin, { address: box.address, quotaBytes: 10 * MiB }));
   const file = await fill(box.address, 3 * MiB, 'browser');
   try {

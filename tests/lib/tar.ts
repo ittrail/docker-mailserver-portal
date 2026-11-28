@@ -1,6 +1,6 @@
 /**
  * The smallest tar the Docker archive API needs: plain files (ustar), no links, no long names.
- * For security/84-db-way-back, which moves one SQLite file between containers.
+ * For lib/in-place.ts, which moves one SQLite file between containers.
  */
 
 function octal(n: number, width: number): string {

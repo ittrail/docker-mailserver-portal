@@ -1,9 +1,9 @@
 /**
  * v0.3: a portal's database carried into one-off containers of this project that take the
- * portal's place (security/84-db-way-back, security/89-switch-off). The profile v03 portals
- * keep their database in a tmpfs, so a restart starts them afresh; these helpers copy the
- * database out of a running portal and start another image, or the same image with changed
- * settings, on the same addresses and names with that database in an anonymous /data volume.
+ * portal's place (security/89-switch-off). The profile v03 portals keep their database in a
+ * tmpfs, so a restart starts them afresh; these helpers copy the database out of a running
+ * portal and start another image, or the same image with changed settings, on the same
+ * addresses and names with that database in an anonymous /data volume.
  */
 import assert from 'node:assert/strict';
 import { createContainer, exec, inspect, putArchive } from './docker.js';

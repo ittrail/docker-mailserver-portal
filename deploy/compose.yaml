@@ -106,7 +106,7 @@ services:
       # OIDC_ISSUER: ${OIDC_ISSUER:?set it in .env}
       # OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?set it in .env}
       # OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?set it in .env}
-      # "stack", the sign-in stack with its platform: write "stack" above, take the "#" off
+      # "stack", the IT-Trail SaaS Stack: write "stack" above, take the "#" off
       # these three lines and fill in the three values in .env.
       # OIDC_ISSUER: ${OIDC_ISSUER:?set it in .env}
       # PLATFORM_URL: ${PLATFORM_URL:?set it in .env}

@@ -1,22 +1,71 @@
 /**
- * Screenshots to judge by eye (look, not function): full-page PNGs in German at 1280 px, the
- * pages marked (m) also at 360 px; the mailbox list of a catch-all domain also in English.
- * Saved to RESULTS_DIR/screenshots; tests/run.sh copies them to tests/.artifacts/screenshots.
- * Runs only in the "de" project. Each page prepares its own state.
+ * Screenshots to judge by eye (look, not function): full-page PNGs at 1280 px, the pages
+ * marked (m) also at 360 px, as `<name>-<lang>-<width>.png`, and of every full page at
+ * 1280 px also its top in the size of the window, `<name>-<lang>-1280-top.png` (1280 by
+ * 900 px). The projects "de" and "en" each take all of them in their language. Saved to
+ * RESULTS_DIR/screenshots; tests/run.sh copies them to tests/.artifacts/screenshots, and
+ * scripts/update-screenshots.sh takes the ones the documentation shows from there. Each
+ * page prepares its own state. What a test creates or types has a fixed, readable name:
+ * `PICTURE` and `PICTURE_DOMAIN` in ../helpers.ts.
  */
-import { expect } from '@playwright/test';
-import { freshLocal } from '../../lib/fixtures.js';
+import { expect, type Page } from '@playwright/test';
+import fs from 'node:fs';
 import { setZone } from '../../lib/dns.js';
 import { must, run } from '../../lib/mailserver.js';
-import { ensureAdmins } from '../../lib/portal.js';
+import { ensureAdmins, PORTAL_RO_URL, signInWhenReady } from '../../lib/portal.js';
 import { recordSecret, tokenOf } from '../../lib/secrets.js';
 import { callWorker, serverAdmin } from '../../lib/worker.js';
 import { ENV } from '../../lib/env.js';
-import { adminSignIn, detailPath, ensureLongSendOnly, freshMailbox, mailboxLogin, rootHttp, setRecoveryByRoot, shot, test } from '../helpers.js';
+import {
+  adminSignIn,
+  detailPath,
+  ensureLongSendOnly,
+  langOf,
+  mailboxLogin,
+  namedMailbox,
+  PICTURE_DOMAIN,
+  PICTURE_DOMAIN_FILTER,
+  pictureNames,
+  rootHttp,
+  setRecoveryByRoot,
+  shot,
+  SHOTS,
+  test,
+} from '../helpers.js';
+
+/** portal-ro, the instance in front of the read-only worker. */
+const RO = new URL(PORTAL_RO_URL).origin;
 
 test.beforeAll(async () => {
   await ensureAdmins();
 });
+
+/**
+ * The picture domain with a DNS check that found something of every kind: MX green, SPF
+ * yellow (?all), DKIM red (no record), DMARC yellow (no rua). Added through the form when
+ * the list does not have it yet: the project that runs first adds it. Ends on the domain's
+ * DNS page, just checked.
+ */
+async function pictureDomainChecked(page: Page): Promise<string> {
+  const domain = PICTURE_DOMAIN;
+  await page.goto(`/admin/domains?q=${domain}`);
+  await expect(page.getByTestId('domain-add-name')).toBeVisible();
+  if ((await page.getByTestId(`domain-row-${domain}`).count()) === 0) {
+    await page.getByTestId('domain-add-name').fill(domain);
+    await page.getByTestId('domain-add-submit').click();
+    await expect(page.getByTestId('flash-domain-added')).toBeVisible();
+  } else {
+    await page.goto(`/admin/domains/${domain}/dns`);
+  }
+  // set again each time: other specs reset the stand-in
+  await setZone(domain, {
+    '@': { MX: [{ priority: 10, host: 'mx1.example.test' }], TXT: ['v=spf1 include:mx1.example.test ?all'] },
+    _dmarc: { TXT: ['v=DMARC1; p=none'] },
+  });
+  await page.getByTestId('dns-check-submit').click();
+  for (const level of ['mx-green', 'spf-yellow', 'dkim-red', 'dmarc-yellow']) await expect(page.getByTestId(`level-${level}`)).toBeVisible();
+  return domain;
+}
 
 test('01 start, 02 forgot (m)', async ({ page }) => {
   await page.goto('/');
@@ -26,7 +75,7 @@ test('01 start, 02 forgot (m)', async ({ page }) => {
 });
 
 test('03 reset form (m)', async ({ page }) => {
-  const box = await freshMailbox('gamma.test', 'shot');
+  const box = await namedMailbox(pictureNames().reset);
   const root = await rootHttp();
   const r = await root.post(`${detailPath(box.address)}/link`, {}, { csrfPage: detailPath(box.address) });
   const link = /https:\/\/mailadmin\.test\/reset\/[A-Za-z0-9_-]+/.exec(r.body)?.[0];
@@ -38,7 +87,7 @@ test('03 reset form (m)', async ({ page }) => {
 });
 
 test('04 mailbox session page (m)', async ({ page }) => {
-  const box = await freshMailbox('alpha.test', 'shot');
+  const box = await namedMailbox(pictureNames().owner);
   await setRecoveryByRoot(box.address, 'recovery1@portal.test');
   await mailboxLogin(page, box.address, box.password);
   await shot(page, '04-mailbox', { mobile: true });
@@ -50,35 +99,36 @@ test('05 no access', async ({ page }) => {
   await shot(page, '05-no-access');
 });
 
-test('06 admin landing as server admin, 07 domain overview', async ({ page }) => {
+test('06 admin landing as server admin, 07 domain overview, filtered by name, with a domain whose DNS check found something', async ({ page }) => {
   await adminSignIn(page, 'root@ops.test');
+  const domain = await pictureDomainChecked(page); // both pages count it or show its state
+  await page.getByTestId('nav-overview').click();
   await expect(page.getByTestId('server-status')).toBeVisible();
   await shot(page, '06-admin-home');
   await page.getByTestId('nav-domains').click();
   await expect(page.getByTestId('domain-list')).toBeVisible();
+  // The list also holds the domains other specs added before, under random names. The
+  // page's own filter leaves the seeded domains that contain the term, and the picture domain.
+  await page.getByTestId('domain-filter-q').fill(PICTURE_DOMAIN_FILTER);
+  await page.getByTestId('domain-filter-submit').click();
+  await expect(page.getByTestId('domain-filter-clear')).toBeVisible();
+  for (const seeded of ['beta.test', 'eta.test', 'theta.test', 'zeta.test']) await expect(page.getByTestId(`domain-row-${seeded}`)).toBeVisible();
+  await expect(page.getByTestId(`dns-light-${domain}-red`)).toBeVisible();
   await shot(page, '07-domains');
 });
 
-test('08 mailbox list of a catch-all domain with a send-only badge (m, and in English), 09 create form there', async ({ page, browser }) => {
+test('08 mailbox list of a catch-all domain with a send-only badge (m), 09 create form there', async ({ page }) => {
   const long = await ensureLongSendOnly(); // a realistic long address next to second@kappa.test
   await adminSignIn(page, 'root@ops.test');
   await page.goto('/admin/domains/kappa.test/mailboxes');
   await expect(page.getByTestId('mailbox-row-second@kappa.test').getByTestId('mailbox-redirected')).toBeVisible();
   await expect(page.getByTestId(`mailbox-row-${long}`).getByTestId('mailbox-redirected')).toBeVisible();
   await shot(page, '08-mailboxes-catchall', { mobile: true });
-  await page.getByTestId('create-local').fill('neu');
+  await page.getByTestId('create-local').fill(pictureNames().newLocal);
   await page.getByTestId('mode-password').check();
   await page.getByTestId('create-local').focus();
   await page.getByTestId('create-panel').scrollIntoViewIfNeeded();
   await shot(page, '09-create-catchall');
-
-  const en = await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 900 }, baseURL: ENV.portalUrl });
-  const p = await en.newPage();
-  await adminSignIn(p, 'root@ops.test');
-  await p.goto('/admin/domains/kappa.test/mailboxes');
-  await expect(p.locator('html')).toHaveAttribute('lang', 'en');
-  await shot(p, '08-mailboxes-catchall-en');
-  await en.close();
 });
 
 test('10 delete confirmation', async ({ page }) => {
@@ -96,23 +146,12 @@ test('11 alias page of a domain with a catch-all', async ({ page }) => {
 });
 
 test('12 DNS check with green, yellow and red; 13 DKIM page with a pending key', async ({ page }) => {
-  const domain = `${freshLocal('shot')}.test`;
   await adminSignIn(page, 'root@ops.test');
-  await page.goto('/admin/domains');
-  await page.getByTestId('domain-add-name').fill(domain);
-  await page.getByTestId('domain-add-submit').click();
-  await expect(page.getByTestId('flash-domain-added')).toBeVisible();
-  // MX green, SPF yellow (?all), DKIM red (no record), DMARC yellow (no rua)
-  await setZone(domain, {
-    '@': { MX: [{ priority: 10, host: 'mx1.example.test' }], TXT: ['v=spf1 include:mx1.example.test ?all'] },
-    _dmarc: { TXT: ['v=DMARC1; p=none'] },
-  });
-  await page.getByTestId('dns-check-submit').click();
-  await expect(page.getByTestId('level-mx-green')).toBeVisible();
-  await expect(page.getByTestId('level-spf-yellow')).toBeVisible();
-  await expect(page.getByTestId('level-dkim-red')).toBeVisible();
-  await expect(page.getByTestId('level-dmarc-yellow')).toBeVisible();
+  const domain = await pictureDomainChecked(page);
   await shot(page, '12-dns-mixed');
+  // the last group of the same page, alone: the records mail apps look for
+  await expect(page.getByTestId('dns-setup')).toBeVisible();
+  await shot(page, '12-dns-auto-setup', { only: page.getByTestId('dns-setup') });
   await page.goto(`/admin/domains/${domain}/dkim`);
   await expect(page.getByTestId('dkim-pending')).toBeVisible();
   await expect(page.getByTestId('dkim-switch-submit')).toBeVisible();
@@ -136,7 +175,14 @@ test('14 fail2ban list with an expanded ban (m), 15 exceptions page', async ({ p
       await new Promise((r) => setTimeout(r, 500));
     }
     await adminSignIn(page, 'root@ops.test');
-    await page.goto('/admin/fail2ban');
+    // The worker keeps the ban list for 30 s and only a write drops it (BANS_TTL_MS in
+    // packages/worker/src/tasks/cache.ts). The sign-in of the test before loaded it without
+    // this ban, so reload until that copy has run out, as 08-fail2ban.spec.ts does.
+    for (const t0 = Date.now(); ; await page.waitForTimeout(2_000)) {
+      await page.goto('/admin/fail2ban');
+      if ((await page.getByTestId(`ban-${BAD}`).count()) > 0) break;
+      expect(Date.now() - t0, 'the ban shows in the list within the worker cache time (30 s)').toBeLessThan(40_000);
+    }
     const row = page.getByTestId(`ban-${BAD}`);
     await row.getByTestId(`ban-lines-open-${BAD}`).click();
     await row.getByTestId(`unban-open-${BAD}`).click();
@@ -146,7 +192,7 @@ test('14 fail2ban list with an expanded ban (m), 15 exceptions page', async ({ p
     // one permanent exception with a note, so the page shows both kinds of entries
     await page.goto('/admin/fail2ban/ignores');
     await page.getByTestId('ignore-ip').fill('203.0.113.250');
-    await page.getByTestId('ignore-note').fill('Büro-Router (Test)');
+    await page.getByTestId('ignore-note').fill(pictureNames().ignoreNote);
     await page.getByTestId('ignore-add-submit').click();
     await expect(page.getByTestId('flash-ignore-added')).toBeVisible();
     await shot(page, '15-ignores');
@@ -191,16 +237,32 @@ test('19 fail2ban thresholds, changed, with the reset form (m)', async ({ page }
   }
 });
 
-test('the screenshots are all there', async () => {
-  const fs = await import('node:fs');
-  const { SHOTS } = await import('../helpers.js');
-  const want = [
-    '01-start-1280', '01-start-360', '02-forgot-1280', '02-forgot-360', '03-reset-1280', '03-reset-360', '04-mailbox-1280', '04-mailbox-360',
-    '05-no-access-1280', '06-admin-home-1280', '07-domains-1280', '08-mailboxes-catchall-1280', '08-mailboxes-catchall-360', '08-mailboxes-catchall-en-1280',
-    '09-create-catchall-1280', '10-delete-confirm-1280', '11-aliases-catchall-1280', '12-dns-mixed-1280', '13-dkim-pending-1280',
-    '14-fail2ban-1280', '14-fail2ban-360', '15-ignores-1280', '16-admins-1280', '17-audit-1280',
-    '18-setup-1280', '18-setup-360', '19-f2b-settings-1280', '19-f2b-settings-360',
+test('20 a domain on the read-only instance, with its banner; 21 its mailbox list, without the form for a new mailbox', async ({ page }) => {
+  await signInWhenReady('root@ops.test', PORTAL_RO_URL); // portal-ro has registered at the stand-in
+  await adminSignIn(page, 'root@ops.test', RO);
+  await page.goto(`${RO}/admin/domains/alpha.test`);
+  await expect(page.getByTestId('readonly-banner')).toBeVisible();
+  await shot(page, '20-domain-readonly');
+  await page.goto(`${RO}/admin/domains/alpha.test/mailboxes`);
+  await expect(page.getByTestId('readonly-banner')).toBeVisible();
+  await expect(page.getByTestId('mailbox-row-carl@alpha.test')).toBeVisible();
+  await expect(page.getByTestId('create-local')).toHaveCount(0);
+  await shot(page, '21-mailboxes-readonly');
+});
+
+test('the screenshots are all there', async ({}, info) => {
+  const lang = langOf(info);
+  const wide = [
+    '01-start', '02-forgot', '03-reset', '04-mailbox', '05-no-access', '06-admin-home', '07-domains', '08-mailboxes-catchall', '09-create-catchall',
+    '10-delete-confirm', '11-aliases-catchall', '12-dns-mixed', '12-dns-auto-setup', '13-dkim-pending', '14-fail2ban', '15-ignores', '16-admins',
+    '17-audit', '18-setup', '19-f2b-settings', '20-domain-readonly', '21-mailboxes-readonly',
   ];
-  const have = new Set(fs.readdirSync(SHOTS).map((f) => f.replace(/\.png$/, '')));
-  expect(want.filter((w) => !have.has(w))).toEqual([]);
+  const narrow = ['01-start', '02-forgot', '03-reset', '04-mailbox', '08-mailboxes-catchall', '14-fail2ban', '18-setup', '19-f2b-settings'];
+  // the top in the size of the window: of every full page, so not of the one part of a page
+  const tops = wide.filter((n) => n !== '12-dns-auto-setup');
+  const want = [...wide.map((n) => `${n}-${lang}-1280`), ...tops.map((n) => `${n}-${lang}-1280-top`), ...narrow.map((n) => `${n}-${lang}-360`)];
+  const have = fs.readdirSync(SHOTS).map((f) => f.replace(/\.png$/, ''));
+  expect(want.filter((w) => !have.includes(w)), `pictures of this run that are missing in ${lang}`).toEqual([]);
+  // and no picture without its language in its name, whichever spec wrote it
+  expect(have.filter((f) => !/^[a-z0-9-]+-(de|en)-(1280|1280-top|360)$/.test(f)), 'files not named <name>-<lang>-<width>.png or <name>-<lang>-1280-top.png').toEqual([]);
 });

@@ -1,7 +1,7 @@
 /**
- * The browser suite: every flow in German and once in English at desktop size,
- * the fail2ban flow also at 360 px; the screenshots in German (one page also in
- * English). One worker: the flows share one mailserver and one badclient address.
+ * The browser suite: every flow and every screenshot in German and in English at desktop
+ * size, the fail2ban flow also at 360 px. A screenshot carries the language of its project
+ * in its name. One worker: the flows share one mailserver and one badclient address.
  * Runs compiled (dist/browser), inside the compose network; nothing is published on the host.
  */
 import path from 'node:path';
@@ -31,7 +31,7 @@ export default defineConfig({
   },
   projects: [
     { name: 'de', use: { browserName: 'chromium', locale: 'de-DE', viewport: desktop } },
-    { name: 'en', use: { browserName: 'chromium', locale: 'en-US', viewport: desktop }, testIgnore: /screenshots/ },
+    { name: 'en', use: { browserName: 'chromium', locale: 'en-US', viewport: desktop } },
     { name: 'de-360', use: { browserName: 'chromium', locale: 'de-DE', viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true }, testMatch: /fail2ban\.spec\.js$/ },
   ],
 });
