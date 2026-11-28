@@ -1,0 +1,6 @@
+mail._domainkey.alpha.test alpha.test:mail:/etc/opendkim/keys/alpha.test/mail.private
+mail._domainkey.beta.test beta.test:mail:/etc/opendkim/keys/beta.test/mail.private
+mail._domainkey.gamma.test gamma.test:mail:/etc/opendkim/keys/gamma.test/mail.private
+mail._domainkey.theta.test theta.test:mail:/etc/opendkim/keys/theta.test/mail.private
+mail._domainkey.zeta.test zeta.test:mail:/etc/opendkim/keys/zeta.test/mail.private
+mail._domainkey.host.test host.test:mail:/etc/opendkim/keys/host.test/mail.private

@@ -1,0 +1,61 @@
+[
+ {
+  "ip": "203.0.113.9",
+  "jail": "postfix",
+  "timeofban": 1795600000,
+  "bantime": 604800,
+  "failures": 6,
+  "matches": [
+   "2026-11-24T08:00:01.000000+00:00 mail postfix/smtpd[123]: warning: unknown[203.0.113.9]: SASL LOGIN authentication failed: UGFzc3dvcmQ6, sasl_username=info@alpha.test",
+   "2026-11-24T08:00:01.000000+00:00 mail postfix/smtpd[123]: warning: unknown[203.0.113.9]: SASL LOGIN authentication failed: UGFzc3dvcmQ6, sasl_username=Info@Alpha.TEST",
+   "2026-11-24T08:00:01.000000+00:00 mail postfix/smtpd[123]: warning: unknown[203.0.113.9]: SASL LOGIN authentication failed: UGFzc3dvcmQ6, sasl_username=admin",
+   "2026-11-24T08:00:01.000000+00:00 mail postfix/smtpd[123]: warning: unknown[203.0.113.9]: SASL LOGIN authentication failed: UGFzc3dvcmQ6, sasl_username=info@alpha.test",
+   "2026-11-24T08:00:01.000000+00:00 mail postfix/smtpd[123]: warning: unknown[203.0.113.9]: SASL LOGIN authentication failed: UGFzc3dvcmQ6, sasl_username=sales@notalpha.test",
+   "2026-11-24T08:00:01.000000+00:00 mail postfix/smtpd[123]: warning: unknown[203.0.113.9]: SASL LOGIN authentication failed: UGFzc3dvcmQ6, sasl_username=info@alpha.test"
+  ]
+ },
+ {
+  "ip": "203.0.113.9",
+  "jail": "dovecot",
+  "timeofban": 1795600500,
+  "bantime": 604800,
+  "failures": 7,
+  "matches": [
+   "2026-11-24T08:00:02.000000+00:00 mail dovecot: imap-login: Disconnected: Auth failed (auth failed, 3 attempts in 15 secs): user=<anna@alpha.test>, method=PLAIN, rip=203.0.113.9, lip=192.0.2.1, TLS, session=<abc>"
+  ]
+ },
+ {
+  "ip": "203.0.113.10",
+  "jail": "dovecot",
+  "timeofban": 1795500000,
+  "bantime": 604800,
+  "failures": 6,
+  "matches": [
+   "2026-11-24T08:00:02.000000+00:00 mail dovecot: imap-login: Disconnected: Auth failed (auth failed, 3 attempts in 15 secs): user=<bea@beta.test>, method=PLAIN, rip=203.0.113.10, lip=192.0.2.1, TLS, session=<abc>",
+   "2026-11-24T08:00:03 mail dovecot: imap-login: Disconnected (no auth attempts in 0 secs): user=<>, rip=203.0.113.10"
+  ]
+ },
+ {
+  "ip": "2001:db8::7",
+  "jail": "custom",
+  "timeofban": 1795700000,
+  "bantime": -1,
+  "failures": 0,
+  "matches": []
+ },
+ {
+  "ip": "198.51.100.20",
+  "jail": "postfix",
+  "timeofban": null,
+  "bantime": null,
+  "failures": 3,
+  "matches": [
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "l2",
+   "l3",
+   "l4",
+   "l5",
+   "l6"
+  ]
+ }
+]

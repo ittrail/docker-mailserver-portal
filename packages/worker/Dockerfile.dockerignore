@@ -1,0 +1,12 @@
+# Build context is the repository root; only what the image needs goes in.
+**
+!tsconfig.base.json
+!packages/contract/package.json
+!packages/contract/package-lock.json
+!packages/contract/tsconfig.json
+!packages/contract/src/**
+!packages/worker/package.json
+!packages/worker/package-lock.json
+!packages/worker/tsconfig.json
+!packages/worker/tsconfig.build.json
+!packages/worker/src/**

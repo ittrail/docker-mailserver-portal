@@ -1,0 +1,60 @@
+# The worker's integration stack. Project name and every resource carry
+# `mailadmin-wdev`; nothing is published on the host.
+#   docker compose -f packages/worker/test/integration/stack/compose.yaml up -d mailserver
+name: mailadmin-wdev
+
+x-image: &dms ghcr.io/docker-mailserver/docker-mailserver@sha256:d0fe7668defe157aad57ea31b1707ad1e2fb57d7a91bdf17cbdf876549946c86
+
+services:
+  seed:
+    image: *dms
+    entrypoint: ["bash", "/seed/seed.sh"]
+    network_mode: none
+    restart: "no"
+    volumes:
+      - config:/tmp/docker-mailserver
+      - ./seed:/seed:ro
+
+  mailserver:
+    image: *dms
+    hostname: mail.wdev.test
+    env_file: mailserver.env
+    cap_add:
+      - NET_ADMIN
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+    volumes:
+      - mail-data:/var/mail/
+      - mail-state:/var/mail-state/
+      - mail-logs:/var/log/mail/
+      - config:/tmp/docker-mailserver/
+    stop_grace_period: 30s
+    healthcheck:
+      test: "ss --listening --tcp | grep -P 'LISTEN.+:smtp' || exit 1"
+      interval: 5s
+      timeout: 3s
+      retries: 60
+
+  # Runs the integration tests in node:24-alpine next to the mailserver, talking to it
+  # through the Docker socket exactly as the worker does in production.
+  runner:
+    image: node:24-alpine
+    profiles: ["runner"]
+    user: root
+    environment:
+      MAILSERVER_CONTAINER: mailadmin-wdev-mailserver-1
+      DOCKER_SOCKET: /var/run/docker.sock
+      INTEGRATION_FILTER: ${INTEGRATION_FILTER:-}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ../../../../..:/src:ro
+      - npm-cache:/root/.npm
+    entrypoint: ["sh", "/src/packages/worker/test/integration/stack/run-tests.sh"]
+
+volumes:
+  config:
+  mail-data:
+  mail-state:
+  mail-logs:
+  npm-cache:

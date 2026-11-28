@@ -1,0 +1,16 @@
+# Used by `docker build -f packages/portal/Dockerfile .` (BuildKit reads <Dockerfile>.dockerignore).
+# Only what the image needs; never local installs, builds or databases.
+*
+!tsconfig.base.json
+!vendor/saas-stack-oidc
+!packages/contract
+!packages/portal
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/.dev-data
+**/*.sqlite*
+packages/portal/test
+vendor/saas-stack-oidc/test
+vendor/saas-stack-oidc/example
+packages/contract/test

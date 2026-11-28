@@ -1,0 +1,10 @@
+Username	Quota name	Type	Value	Limit	%
+anna@alpha.test	user	STORAGE	42	-	0
+anna@alpha.test	user	MESSAGE	1	-	0
+info@alpha.test	user	STORAGE	2048	1048576	0
+info@alpha.test	user	MESSAGE	17	-	0
+carl@alpha.test	user	STORAGE	7	-	0
+office@alpha.test	user	STORAGE	42	-	0
+office@alpha.test	user	MESSAGE	1	-	0
+bea@beta.test	user	STORAGE	0	-	0
+bea@beta.test	user	MESSAGE	0	-	0

@@ -1,0 +1,15 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+!**/env.example
+coverage/
+test-results/
+playwright-report/
+tests/.artifacts/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.log

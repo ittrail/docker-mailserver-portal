@@ -1,0 +1,6 @@
+*@alpha.test mail._domainkey.alpha.test
+*@beta.test mail._domainkey.beta.test
+*@gamma.test mail._domainkey.gamma.test
+*@theta.test mail._domainkey.theta.test
+*@zeta.test mail._domainkey.zeta.test
+*@host.test mail._domainkey.host.test

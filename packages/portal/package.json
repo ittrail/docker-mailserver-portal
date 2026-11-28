@@ -1,0 +1,38 @@
+{
+  "name": "@mailadmin/portal",
+  "version": "0.3.1",
+  "private": true,
+  "description": "mailadmin-portal: self-service for mailbox owners, the administration pages for domain and server admins of a docker-mailserver, and the setup of mail programs.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ittrail/docker-mailserver-portal.git",
+    "directory": "packages/portal"
+  },
+  "main": "./dist/src/main.js",
+  "scripts": {
+    "build:deps": "npm --prefix ../contract run build",
+    "build": "npm run build:deps && tsc -p tsconfig.json",
+    "test": "npm run build && node --test --test-concurrency=4 \"dist/test/**/*.test.js\"",
+    "test:docker": "node scripts/test-docker.js",
+    "start": "node dist/src/main.js",
+    "routes": "node dist/src/cli/routes.js",
+    "db:back-to-v2": "node dist/src/cli/db-back-to-v2.js",
+    "dev": "node scripts/dev.js"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@mailadmin/contract": "file:../contract",
+    "@saas-stack/oidc": "file:../../vendor/saas-stack-oidc",
+    "express": "^5.3.0",
+    "nodemailer": "^10.6.1"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.19.4",
+    "@types/nodemailer": "^8.0.2",
+    "typescript": "^5.9.3"
+  }
+}
