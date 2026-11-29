@@ -21,10 +21,9 @@ form locks its buttons and shows a spinner from the first submit until the answe
 a second click or Enter sends nothing (since 0.1.1; `public/app.js`).
 
 Nothing in `src/` or `public/` names an instance: names, hosts, ports and the time zone come
-from the environment ([Environment](#environment)); `test/unit/no-instance-values.test.ts`
-fails when an old instance value comes back.
+from the environment ([Environment](#environment)).
 
-Since 0.3.0 (this version):
+Since 0.3.0:
 
 - **admin sign-in, two switches** ([Admin sign-in](#admin-sign-in)): `ADMIN_SIGNIN` (`stack`,
   `oidc` or `off`, required, no default) picks the sign-in service; `ADMIN_MAILBOX_SIGNIN=on`
@@ -33,8 +32,6 @@ Since 0.3.0 (this version):
 - **storage** ([Storage](#storage-quota-and-budget)): a quota per mailbox (set at create and
   on the mailbox page), a budget per domain, usage in the lists, on the domain page and on
   the owner's page, two new overview counters;
-- **the way back to 0.2.0**: `node dist/src/cli/db-back-to-v2.js` in the image
-  ([Back to 0.2.0](#back-to-020));
 - the URLs of `app.js` and `style.css` carry the version (`?v=0.3.1`), so an update arrives
   without a hard reload; the thresholds page says the sentence about the ban duration once.
 
@@ -135,7 +132,7 @@ one form: lower case, without the trailing dot of a fully qualified name, so
 | `PORT` | no | `8080` | |
 | `DATA_DIR` | no | `/data` | holds `mailadmin.sqlite` |
 | `SERVER_LABEL` | no | first label of `MAIL_SERVER_NAME` | shown in the page header |
-| `TRUSTED_PROXIES` | no | empty: no proxy is trusted | comma list of IPs/CIDRs whose `X-Forwarded-For` counts (client address for limits and the audit log). Empty is right when the portal is reached directly; behind a proxy it must name the proxy ([Updating from 0.1.x](#updating-from-01x)) |
+| `TRUSTED_PROXIES` | no | empty: no proxy is trusted | comma list of IPs/CIDRs whose `X-Forwarded-For` counts (client address for limits and the audit log). Empty is right when the portal is reached directly; behind a proxy it must name the proxy: otherwise every visitor counts as the proxy's address (one shared key for the password, link and setup limits, and the audit log shows the proxy). The first time a peer that it does not name sends `X-Forwarded-For`, the portal writes one `warn` line (once per process) naming that peer and the variable |
 | `OPERATOR_NAME` | no | empty | who runs the instance: title ("<name> Mail-Verwaltung"), footer ("Betrieben von <name>."), mails, `PayloadOrganization` of the Apple profile, name in the autoconfig file. At most 100 characters, no braces |
 | `SIGNIN_NAME` | no | "Anmeldedienst" / "sign-in service" | the admin sign-in's name in texts ([below](#signin_name-in-sentences)). At most 100 characters, no braces |
 | `WEBMAIL_URL` | no | empty: no link | link "Webmail im Browser öffnen" on the start page and on `/setup` |
@@ -176,32 +173,6 @@ one form: lower case, without the trailing dot of a fully qualified name, so
 `RL_SETUP_PER_IP`): an IPv4 address; an IPv4-mapped IPv6 address (`::ffff:a.b.c.d`) as that
 IPv4 address; any other IPv6 address as its /64, because one connection usually gets a whole
 /64. The audit log keeps the full address.
-
-### Updating from 0.2.x
-
-1. **Add `ADMIN_SIGNIN: stack`.** Without it 0.3.0 does not start, so no update changes the
-   sign-in silently. With `stack` and nothing else new the admin sign-in is exactly that of
-   0.2.0: the same redirect, no new form, the same texts.
-2. The database goes to schema version 3 at the first start (two new tables, nothing
-   existing changed). Copy `/data` first; [Back to 0.2.0](#back-to-020) says how to return.
-
-### Updating from 0.1.x
-
-1. **`TRUSTED_PROXIES` first.** The default no longer trusts any proxy. Behind a reverse proxy
-   that it does not name, every visitor counts as the proxy's address: all of them share one
-   key for the password, link and setup limits, and the audit log shows the proxy. Set it to
-   the proxy's address. The portal says so in its log: the first time a request from a peer
-   that `TRUSTED_PROXIES` does not name carries `X-Forwarded-For`, it writes one `warn` line
-   (once per process) naming that peer and the variable. The line holds no other value from
-   the request.
-2. Set `MAIL_SERVER_NAME` and `MAIL_SERVER_IP` (they were defaults before). Without them the
-   start ends with one line that names both.
-3. The old fixed values are no defaults any more: to keep today's texts and times, also set
-   `OPERATOR_NAME`, `SIGNIN_NAME`, `TIME_ZONE`, `DNS_SPF_SUGGESTION` and, where offered,
-   `CLIENT_POP3`, `CLIENT_SIEVE` and `WEBMAIL_URL`.
-4. DNS reports stored by 0.1.x have no "Automatische Einrichtung" group. The DNS tab shows
-   them as before; the group lists the suggested records without a state until the next check
-   reads them.
 
 ### `SIGNIN_NAME` in sentences
 
@@ -340,20 +311,6 @@ released.
   after `ADMIN_SESSION_MAX_SECONDS` (8 hours) at the latest.
 - Only passwords in the form the worker can check work (F10).
 
-**Hinweise für Betreiber (Deutsch):**
-
-- Es gibt keinen zweiten Faktor. Wo es geht, `/admin` am Proxy auf bekannte IP-Adressen
-  beschränken, und den Weg nur einschalten, wenn kein Anmeldedienst zur Hand ist.
-- Wer sein Passwort vergisst, braucht einen Server-Admin. Der einzige Server-Admin einer
-  Instanz ohne Anmeldedienst braucht den Betreiber am Server (`setup email update`).
-- Wer eine Admin-Adresse mit falschen Passwörtern überzieht, sperrt diesen Weg für sie,
-  solange er weitermacht. Über den Anmeldedienst kommt die Person weiter hinein, wenn einer
-  eingeschaltet ist.
-- fail2ban sieht diese Anmeldungen nicht; das Portal prüft das Passwort selbst.
-- Ein Passwort, das am Portal vorbei am Server geändert wird, beendet keine Sitzung; sie
-  läuft spätestens nach 8 Stunden ab.
-- Es gehen nur Passwörter in der Form, die der Arbeiter prüfen kann (F10).
-
 ## Storage: quota and budget
 
 Shown and changeable only when the mail server can do quotas (`ENABLE_QUOTAS` on); else the
@@ -376,8 +333,9 @@ fields are missing and the status panel of the overview says so (`status-quota`)
   means none): the quotas of all mailboxes of the domain (active and deactivated, not the
   trash) may not add up to more. It binds domain admins at create and when setting a quota:
   in a domain with a budget every new mailbox needs a quota, and they cannot remove one. It
-  does not bind server admins, who see a warning. Existing mailboxes without a quota stay
-  unlimited and do not count; the domain page names them. The worker checks the budget
+  does not bind server admins, who see a warning. A mailbox without a quota of its own
+  counts with the server's default; where the server has none, it stays unlimited and does
+  not count, and the domain page names those. The worker checks the budget
   itself while it holds the quota file, so two requests at once cannot overrun it together.
 - **Overview:** "Postfächer fast voll" and "Domains über Budget", each a link; the domain
   list shows usage and budget and has a storage filter (`?storage=full|over`), the mailbox
@@ -385,28 +343,10 @@ fields are missing and the status panel of the overview says so (`status-quota`)
 - **Audit:** `domain.budget_set`, `mailbox.quota_set`, `mailbox.quota_remove`, each with the
   old and the new value.
 
-## Back to 0.2.0
+## `db:back-to-v2`
 
-Portal 0.2.0 does not start on a database at schema version 3. Before going back, stop the
-portal 0.3.0 and run, in its image, with the same `/data` volume:
-
-```sh
-docker run --rm -v <data volume>:/data mailadmin-portal:0.3.0 node dist/src/cli/db-back-to-v2.js
-# or in a compose project, with the portal stopped:
-docker compose run --rm --no-deps <portal service> node dist/src/cli/db-back-to-v2.js
-```
-
-(`npm run db:back-to-v2` in `packages/portal` runs the same file.) It sets the schema
-version to 2, removes the entry of migration 3 from `schema_migrations`, **keeps** both new
-tables (`domain_storage`, `mailbox_signin_grants`) and the budgets, **deletes every release**
-(the rows of `mailbox_signin_grants`) and **ends every admin session begun with the mailbox
-password**; it prints what it did with the counts and exits 0. It refuses with exit code 1
-and changes nothing when there is no database or it is not at version 3. Then 0.2.0 starts;
-a later 0.3.0 takes the database to version 3 again and finds its tables, without releases:
-a server admin releases again. Why the releases go: 0.2.0 knows no release, so it offers
-"forgot password" and the recovery address for every mailbox; a password set that way under
-0.2.0 must not become an admin key on the way forward. The timestamp rule would not catch
-it, since no role changes.
+`npm run db:back-to-v2` (`node dist/src/cli/db-back-to-v2.js` in the image) exists for
+installations that ran a version from before the first public release. Nobody else needs it.
 
 ## Mail apps
 

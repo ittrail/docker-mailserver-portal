@@ -125,8 +125,17 @@ The paths are in `tests/lib/env.ts`.
 
 - Summary table: the end of `tests/run.sh`'s output. Raw results: `/results/<suite>.json` in
   the `results` volume (gone after a run without `--keep`).
-- Screenshots of the browser suite: `tests/.artifacts/screenshots/` (git-ignored),
-  `<page>-1280.png`, the phone-width ones `-360.png`, one page also `-en-1280.png`.
+- Screenshots of the browser suite: `tests/.artifacts/screenshots/` (git-ignored), every
+  picture in German and in English (`de`, `en`):
+  - `<name>-<language>-1280.png`: the whole page at 1280 px width;
+  - `<name>-<language>-1280-top.png`: the top of that page in the size of the window, 1280
+    by 900 px. Every whole page has one;
+  - `<name>-<language>-360.png`: the whole page at phone width, for some of the pages.
+
+  `scripts/update-screenshots.sh` copies the pictures that `scripts/screenshots.txt` names
+  from there to `docs/assets/screenshots/` and removes every picture there that the list
+  does not name. When a listed picture is missing it names it, changes nothing and ends
+  with exit 1. Pictures are copied only from a complete green run, before every release.
 - Behaviour of the mailserver image the worker depends on: `docs/dms-notes.md`.
 - What the tests cannot cover here: `NOT VERIFIED HERE` under the summary table.
 - What the stack changes in the mailserver's settings: `TEST:` in `tests/stack/mailserver.env`.

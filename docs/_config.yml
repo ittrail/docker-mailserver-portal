@@ -1,0 +1,24 @@
+# The documentation site: GitHub Pages builds it from this folder (branch main, /docs).
+# https://ittrail.github.io/docker-mailserver-portal/
+# No "url" here: GitHub Pages sets the host name of the site itself.
+title: docker-mailserver-portal
+description: Self-service and administration pages for docker-mailserver.
+baseurl: /docker-mailserver-portal
+
+# The theme, pinned to a released version. It is fetched at build time; the pages stay
+# readable as plain Markdown in the repository.
+remote_theme: just-the-docs/just-the-docs@v0.12.0
+plugins:
+  - jekyll-remote-theme
+
+aux_links:
+  "Source on GitHub":
+    - "https://github.com/ittrail/docker-mailserver-portal"
+aux_links_new_tab: false
+
+search_enabled: true
+heading_anchors: true
+back_to_top: true
+back_to_top_text: "Back to top"
+
+footer_content: 'Distributed under the <a href="https://github.com/ittrail/docker-mailserver-portal/blob/main/LICENSE">MIT licence</a>. An independent project, not affiliated with the docker-mailserver maintainers.'

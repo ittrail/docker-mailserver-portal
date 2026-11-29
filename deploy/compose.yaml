@@ -136,7 +136,8 @@ services:
     image: ghcr.io/ittrail/docker-mailserver-portal-worker:v0.3.1
     restart: unless-stopped
     environment:
-      # Read-only to begin with: the pages show what is there, and nothing can be changed.
+      # Read-only to begin with: the pages show what is there, and nothing on the mail
+      # server can be changed.
       # Look around first; the literal "false" lets the portal make changes.
       WORKER_READ_ONLY: "true"
       WORKER_TOKEN: ${WORKER_TOKEN:?set it in .env (a random secret of at least 32 characters)}

@@ -1,0 +1,36 @@
+# The pictures README.md and docs/ show or link to: one name per line, without ".png".
+# scripts/update-screenshots.sh copies exactly these; scripts/check-docs.mjs compares the
+# list with the pages. See docs/development.md, "Screenshots".
+01-start-en-1280
+06-admin-home-en-1280
+06-admin-home-en-1280-top
+07-domains-en-1280
+07-domains-en-1280-top
+08-mailboxes-catchall-en-1280
+08-mailboxes-catchall-en-1280-top
+10-delete-confirm-en-1280
+11-aliases-catchall-en-1280
+11-aliases-catchall-en-1280-top
+12-dns-auto-setup-en-1280
+12-dns-mixed-en-1280
+12-dns-mixed-en-1280-top
+13-dkim-pending-en-1280
+14-fail2ban-en-1280
+15-ignores-en-1280
+17-audit-en-1280
+17-audit-en-1280-top
+18-setup-en-1280
+18-setup-en-1280-top
+19-f2b-settings-en-1280
+19-f2b-settings-en-1280-top
+20-domain-readonly-en-1280
+21-mailboxes-readonly-en-1280
+v03-owner-usage-en-360
+v03-quota-form-en-1280
+v03-quota-form-en-1280-top
+v03-quota-set-en-1280
+v03-quota-set-en-1280-top
+v03-release-dialog-en-1280
+v03-signin-both-en-1280
+v03-signin-mailbox-en-1280
+v03-storage-block-en-1280
