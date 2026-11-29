@@ -4,7 +4,10 @@
 # Runs as `node` (uid 1000) with a read-only root file system; only /data (the SQLite
 # database) and a tmpfs /tmp are writable. No runtime dependency outside package-lock.json.
 
-FROM node:24-alpine AS build
+# The build stage runs on the platform of the machine that builds, also when the image is
+# made for another one (linux/arm64 on an amd64 machine): what it makes is JavaScript and
+# text, the same for every platform. Only the last stage is made per target platform.
+FROM --platform=$BUILDPLATFORM node:24-alpine AS build
 WORKDIR /build
 COPY tsconfig.base.json ./
 COPY vendor/saas-stack-oidc/ vendor/saas-stack-oidc/
@@ -18,6 +21,17 @@ RUN cd packages/portal \
  && npm ci --no-audit --no-fund --loglevel=error \
  && npm run build \
  && npm prune --omit=dev --no-audit --no-fund --loglevel=error
+# What makes that safe is checked at every build: no package the image keeps has an install
+# script, is limited to a platform, or brings a compiled part.
+RUN cd packages/portal \
+ && node -e "const all = require('./package-lock.json').packages; \
+    const bound = Object.keys(all).filter((n) => !all[n].dev && (all[n].hasInstallScript || all[n].os || all[n].cpu || all[n].libc)); \
+    if (bound.length) { console.error('bound to a platform: ' + bound.join(', ')); process.exit(1); }" \
+ && ! find node_modules -name '*.node' | grep .
+# The image must not depend on the machine that builds it: a Windows working tree hands
+# every file over as 0755, a Linux checkout as git and its umask say. npm made node_modules.
+RUN find vendor packages -name node_modules -prune -o -type f -exec chmod 0644 {} + \
+ && find vendor packages -name node_modules -prune -o -type d -exec chmod 0755 {} +
 
 FROM node:24-alpine
 ENV NODE_ENV=production
