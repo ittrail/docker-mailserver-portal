@@ -45,7 +45,8 @@ state of the DNS check, the number of mailboxes and aliases, the storage used, t
 and the domain admins. The filter (name, DNS state, storage) is a plain form, so its state
 is in the address and can be bookmarked.
 
-In the picture the filter holds "eta", and the list shows 5 of 19 domains.
+In the picture the filter holds "eta", and the list shows the five domains whose name
+contains it.
 `metal-workshop.test` carries a red label that names what its DNS check found: "DKIM is
 missing · check SPF and DMARC".
 
