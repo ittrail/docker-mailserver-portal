@@ -32,6 +32,9 @@ bash tests/run.sh --v03                 # everything; about an hour and a half
 bash tests/run.sh contract 11-mailboxes # one suite, the files whose path contains the word
 ```
 
+These runs have been made with Docker Desktop only. On a Linux host they do not work yet;
+[`docs/development.md`](docs/development.md#the-full-run) says why.
+
 Nobody expects you to wait for the full run after every change. Run the suite your change
 belongs to, and say in the pull request what you ran. The full run is made before a
 release.

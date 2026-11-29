@@ -98,7 +98,13 @@ Things to know:
   real bans.
 - One part is sensitive to steps of the clock inside the Docker virtual machine
   ([F15](dms-notes.md#f15-clock-steps-in-the-test-environment)). The probes allow for it.
-- The run has been made on `linux/amd64` only.
+- The run has been made on `linux/amd64` only, and only with Docker Desktop.
+- On a Linux host the run does not work yet. The test stack gives the workers the group 0
+  for the Docker socket (`group_add` in `tests/stack/compose.yaml`), which is right inside
+  Docker Desktop. On a Linux host the socket belongs to the group `docker`, the workers
+  cannot reach it, and most tests of the other four suites fail. On GitHub's Ubuntu runner
+  the `stack` suite passed and the others failed for this reason. The example stack in
+  `deploy/` does not have this limit: it asks for the group of the socket (`DOCKER_GID`).
 
 ## Checking the documentation
 
@@ -192,7 +198,9 @@ three jobs:
 The full run is not part of it. `.github/workflows/e2e.yml` ("Full run") is started by
 hand. It runs `bash tests/run.sh --v03` with a limit of 180 minutes, writes the table of the
 run into the job summary, and keeps the screenshots and the log as the artifacts
-`screenshots` and `full-run-log` for 14 days.
+`screenshots` and `full-run-log` for 14 days. It does not pass on GitHub's runners yet, for
+the reason given under [The full run](#the-full-run). Until it does, the full run before a
+release is made on a development machine with Docker Desktop.
 
 Every action is pinned to a commit, and every image a workflow file names (gitleaks, QEMU,
 BuildKit) to a digest; the version stands next to it as a comment. The Dockerfiles name

@@ -6,7 +6,9 @@ stand-ins for the sign-in stack, DNS and the proxy, all in one Docker Compose pr
 
 ## Run
 
-From the repository root, in Git Bash (Docker Desktop for Windows) or any Linux shell:
+From the repository root, in Git Bash with Docker Desktop for Windows. On a Linux host the
+run does not work yet: the stack gives the workers the group 0 for the Docker socket, and
+there the socket belongs to the group `docker` (`docs/development.md` has the details).
 
 ```sh
 tests/run.sh                         # everything: stack contract matrix browser security
