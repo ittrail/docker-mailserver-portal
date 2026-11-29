@@ -16,9 +16,14 @@ You need Node 24 or newer, and Docker for the runs that count.
 (cd packages/contract && npm ci && npm test)
 (cd packages/worker && npm ci && npm test)
 (cd packages/portal && npm ci && npm test)
+(cd vendor/saas-stack-oidc && npx --yes tsx@4.23.15 --test test/*.test.ts)   # after a change to the sign-in client
 
 node scripts/check-docs.mjs
 ```
+
+CI runs all of this on every pull request, together with the type check of `tests/`
+(`cd tests && npm ci && npm run typecheck`) and a search for secrets in every commit. It
+does not make the full run.
 
 The cross-cutting tests start a real docker-mailserver with the worker and the portal:
 

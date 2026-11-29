@@ -20,7 +20,7 @@ release is made.
 | `deploy/` | The example stack: `compose.yaml` and `env.example` |
 | `docs/` | This documentation. GitHub Pages builds it from this folder |
 | `scripts/` | `build-images.sh`, `check-docs.mjs`, and the list of screenshots the documentation uses |
-| `.github/` | The workflows: tests and checks on every push ([CI](#ci)), the full run by hand, and the release build with its steps in `.github/scripts/release.sh` |
+| `.github/` | The workflows: tests and checks on every push to `main` and every pull request ([CI](#ci)), the full run started by hand, and the release build, whose steps are in `.github/scripts/release.sh` |
 
 Portal and worker are TypeScript on Node 24. The worker has no runtime dependency besides
 the contract. The portal has two: `express` and `nodemailer`. The database is Node's own
@@ -51,14 +51,15 @@ work in the package:
 (cd vendor/saas-stack-oidc && npx --yes tsx@4.23.15 --test test/*.test.ts)   # the sign-in client
 ```
 
-These tests use fakes only. They need no Docker and no network. The copy of the sign-in
-client does not list `tsx` as a dependency, so its command names it with a version.
+These tests use fakes only. They need no Docker and, once the packages are installed, no
+network. The copy of the sign-in client does not list `tsx` as a dependency, so its command
+names `tsx` with a version, and `npx` downloads it on the first call.
 
-Two more runs per package:
+More commands per package:
 
 | Command | What |
 |---|---|
-| `npm run test:docker` (worker, portal) | The same tests inside `node:24-alpine`, from a clean copy with `npm ci`. This is the run that counts, because it does not depend on your machine |
+| `npm run test:docker` (worker, portal) | The same tests inside `node:24-alpine`, from a clean copy with `npm ci`. On your own machine this is the run that counts, because it does not depend on what is installed there |
 | `npm run test:integration` (worker) | The worker against a real docker-mailserver image, in a compose project of its own that is removed afterwards |
 | `npm run dev` (portal) | The portal with a fake worker, a fake DNS, a test sign-in and a mailer that prints every mail to the log, at `https://localhost:38080`. For working on pages |
 
@@ -151,7 +152,8 @@ bash scripts/build-images.sh v0.3.1 --no-push
 This builds `docker-mailserver-portal:v0.3.1` and `docker-mailserver-portal-worker:v0.3.1`
 for the platform of your machine. The script refuses to build when a `package.json` names
 another version than the one you give, or when there are uncommitted changes under
-`packages/` or `vendor/`, because the image carries the commit as a label.
+`packages/` or `vendor/`, or in `tsconfig.base.json`, because the image carries the commit
+as a label.
 
 To push them to a registry of your own:
 
@@ -167,32 +169,39 @@ docker build -f packages/worker/Dockerfile -t docker-mailserver-portal-worker:de
 ```
 
 The first stage of both Dockerfiles runs on the platform of the machine that builds, also
-when the image is made for another platform, so an image for `linux/arm64` needs no
-emulation; only the last stage is made per platform. The first stage makes JavaScript and
-text only, and both builds fail when a dependency the image keeps has an install script, is
-limited to a platform or brings a compiled `.node` file. The stage also sets every file that
-did not come from npm to mode 0644 and every folder to 0755, so the image is the same
-whether it was built from a Windows working tree or from a Linux checkout.
+when the image is made for another platform. So npm and the compiler never run under
+emulation; only the last stage is made per platform. The last stage of the portal runs one
+command, which creates `/data`; a build for another platform needs emulation for that
+command alone. The first stage makes JavaScript and text only, and both builds fail when a
+dependency the image keeps has an install script, is limited to a platform or brings a
+compiled `.node` file. The first stage also sets every file outside `node_modules` to mode
+0644 and every folder to 0755, so the modes in the image are the same whether it was built
+from a Windows working tree or from a Linux checkout.
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every push to `main` and on every pull request, with
-Node 24: the tests of the sign-in client, the contract, the worker and the portal, the type
-check of `tests/`, `node scripts/check-docs.mjs`, and gitleaks 8.30.0 over every commit with
-the repository's `.gitleaks.toml`.
+`.github/workflows/ci.yml` runs on every push to `main` and on every pull request. It has
+three jobs:
+
+- **Build and test**, with Node 24: the tests of the sign-in client, the contract, the
+  worker and the portal, then the type check of `tests/`.
+- **Documentation**: `node scripts/check-docs.mjs`.
+- **No secret in any commit**: gitleaks 8.30.0 over every commit, with the repository's
+  `.gitleaks.toml`.
 
 The full run is not part of it. `.github/workflows/e2e.yml` ("Full run") is started by
 hand. It runs `bash tests/run.sh --v03` with a limit of 180 minutes, writes the table of the
 run into the job summary, and keeps the screenshots and the log as the artifacts
 `screenshots` and `full-run-log` for 14 days.
 
-Every action is pinned to a commit and every image a workflow runs to a digest; the version
-stands next to it as a comment.
+Every action is pinned to a commit, and every image a workflow file names (gitleaks, QEMU,
+BuildKit) to a digest; the version stands next to it as a comment. The Dockerfiles name
+their base image, `node:24-alpine`, by tag.
 
 ## Releases
 
-A release is a tag `v<x.y.z>`; put it on a commit of `main` (the release build does not
-check the branch). The images of a release are
+A release is a tag `v<x.y.z>` on a commit of `main`. The release build starts on the tag
+and does not check the branch. The images of a release are
 `ghcr.io/ittrail/docker-mailserver-portal:v<x.y.z>` and
 `ghcr.io/ittrail/docker-mailserver-portal-worker:v<x.y.z>`. There is no `latest` tag.
 
@@ -201,26 +210,27 @@ never `v<x.y.z>`, and its release notes are the changelog section of `<x.y.z>`.
 
 **Before every tag:**
 
-1. Both `packages/portal/package.json` and `packages/worker/package.json` carry the version
-   of the tag.
+1. Both `packages/portal/package.json` and `packages/worker/package.json` carry `<x.y.z>`,
+   also for a tag with `-rc.<n>`.
 2. `CHANGELOG.md` has a section `## <x.y.z>` that says what changed, and names every new
    required setting.
-3. The full run is green at the commit that gets the tag: `bash tests/run.sh --v03`.
+3. The full run is green: `bash tests/run.sh --v03`. After it, only the screenshots and
+   the documentation change before the tag.
 4. The screenshots are renewed from that run: `bash scripts/update-screenshots.sh`.
 5. `node scripts/check-docs.mjs` passes.
 
-The release build checks points 1 and 2 itself and stops before it builds anything: both
-`package.json` files must carry `<x.y.z>`, and the section `## <x.y.z>` must have text. It
-does not check points 3 to 5. Point 5 also runs in CI.
+The release build is `.github/workflows/release.yml`; its steps are in
+`.github/scripts/release.sh`. It checks points 1 and 2 itself, before it builds anything:
+both `package.json` files must carry `<x.y.z>`, and the section `## <x.y.z>` must have
+text. It also stops when the tag already has a release. It does not check points 3 to 5;
+CI runs point 5 on every push to `main` and every pull request.
 
-The release build (`.github/workflows/release.yml`; its steps are in
-`.github/scripts/release.sh`) stops when the tag already has a release. It makes both images
-for `linux/amd64` and `linux/arm64`, starts each of the four once without settings (the
-`linux/arm64` ones under QEMU) and expects exit code 1 and one log line that names
-`WORKER_TOKEN`. It publishes them under the tag and under no other, asks the registry
-whether the published images are the ones it started, and writes the release notes: the
-section of the changelog, and both image references with their digests as lines for a
-compose file.
+Then it builds both images for `linux/amd64` and `linux/arm64`, four in all, and starts
+each one once without settings, the `linux/arm64` ones under QEMU. Each must end with exit
+code 1 and log one line that names `WORKER_TOKEN`. It publishes the images under the tag
+and under no other, and asks the registry whether the published images are the ones it
+started. Last it writes the release notes: the section of the changelog, then both image
+references with their digests as lines for a compose file.
 
 **What a release has been tested with:** the full run covers `linux/amd64`. The
 `linux/arm64` images are built and started once; nothing else is tested on that platform.
