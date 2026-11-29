@@ -1,0 +1,71 @@
+# The full run, started by hand: both images, a real docker-mailserver and the five suites
+# of tests/run.sh. It takes about 90 minutes on a development machine. The summary of the
+# run goes into the job summary; the screenshots and the log are kept as artifacts.
+name: Full run
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  full-run:
+    name: tests/run.sh --v03
+    runs-on: ubuntu-24.04
+    # The run itself may take 180 minutes; the rest is for the checkout and the artifacts.
+    timeout-minutes: 195
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Full run
+        timeout-minutes: 180
+        run: bash tests/run.sh --v03 2>&1 | tee "$RUNNER_TEMP/full-run.log"
+
+      # What the run prints under "summary": the table of the suites and the lists below it.
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: |
+          summary="$(awk '
+            /^=+ summary$/ { on = 1; text = ""; next }
+            on && /^\[run\] / { on = 0 }
+            on && (text != "" || /[^ \t]/) { text = text $0 "\n" }
+            END { printf "%s", text }
+          ' "$RUNNER_TEMP/full-run.log")"
+          {
+            echo '## tests/run.sh --v03'
+            echo
+            if [ -n "$summary" ]; then
+              echo '```text'
+              echo "$summary"
+              echo '```'
+            else
+              echo 'The run ended before its summary. The log is in the artifact "full-run-log".'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # tests/.artifacts is a hidden folder, which the action leaves out unless told.
+      - name: Keep the screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screenshots
+          path: tests/.artifacts/screenshots/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Keep the log
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: full-run-log
+          path: ${{ runner.temp }}/full-run.log
+          if-no-files-found: warn
+          retention-days: 14

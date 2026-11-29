@@ -1,0 +1,103 @@
+# On every push to main and on every pull request: build and test the four packages,
+# type-check the cross-cutting tests, check the documentation, and search every commit for
+# secrets. Nothing here needs Docker except gitleaks, which runs from its image. The run
+# against a real mail server is e2e.yml.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    name: Build and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      # The order matters in a clean checkout. Every package has its own lock file and uses
+      # the others through their compiled `dist` folder: the worker needs the contract, the
+      # portal and tests/ need the contract and the sign-in client.
+
+      # Compiled with tsconfig.build.json, as the images do. Its `npm test` calls tsx, which
+      # this copy does not list as a dependency, so tsx is named here with its exact version.
+      - name: Sign-in client (vendor/saas-stack-oidc)
+        working-directory: vendor/saas-stack-oidc
+        run: |
+          npm ci --no-audit --no-fund
+          npx tsc -p tsconfig.build.json
+          npx --yes tsx@4.23.15 --test test/*.test.ts
+
+      - name: Contract
+        working-directory: packages/contract
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+
+      - name: Worker
+        working-directory: packages/worker
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+
+      - name: Portal
+        working-directory: packages/portal
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+
+      - name: Type check of tests/
+        working-directory: tests
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+
+  docs:
+    name: Documentation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Settings, links, pictures and examples of README.md and docs/
+        run: node scripts/check-docs.mjs
+
+  secrets:
+    name: No secret in any commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # every commit of every branch and tag
+          persist-credentials: false
+      # The rules and the one exception are in .gitleaks.toml. A finding is printed with its
+      # commit, file and line, never with the secret.
+      - name: gitleaks over the full history
+        env:
+          # gitleaks 8.30.0
+          GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.0@sha256:691af3c7c5a48b16f187ce3446d5f194838f91238f27270ed36eef6359a574d9
+        run: |
+          docker run --rm --volume "$PWD:/repo:ro" "$GITLEAKS_IMAGE" \
+            git /repo --config /repo/.gitleaks.toml \
+            --no-banner --no-color --redact --verbose --exit-code 1
